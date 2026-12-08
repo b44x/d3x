@@ -33,6 +33,8 @@ def default_settings() -> LLMSettings:
             api_key=SecretStr(key) if key else None,
             base_url=os.environ.get(url_var) or spec.default_base_url,
             default_model=os.environ.get(f"D3X_{kind.value.upper()}_MODEL") or spec.default_model,
+            # Local models on CPU can need minutes for one long prompt.
+            timeout_s=600.0 if spec.local else 120.0,
         )
     active = os.environ.get("D3X_LLM_PROVIDER")
     settings = LLMSettings(

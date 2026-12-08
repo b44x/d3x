@@ -58,7 +58,12 @@ def to_sarif(report: AnalysisReport) -> dict[str, Any]:
                         **({"logicalLocations": [{"fullyQualifiedName": f.component}]} if f.component else {}),
                     }
                 ],
-                "properties": {"severity": f.severity.value, "source": f.source.value, "confidence": f.confidence},
+                "properties": {
+                    "severity": f.severity.value,
+                    "source": f.source.value,
+                    "confidence": f.confidence,
+                    **({"aiVerdict": f.ai_verdict.value} if f.ai_verdict else {}),
+                },
             }
         )
     return {

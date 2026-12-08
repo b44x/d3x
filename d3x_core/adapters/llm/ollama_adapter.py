@@ -9,6 +9,16 @@ from d3x_core.adapters.llm.base_http import HTTPLLMProvider, iter_ndjson
 from d3x_core.domain.errors import LLMResponseError
 from d3x_core.domain.llm import ChatMessage, LLMProviderKind, LLMResponse, StreamChunk, TokenUsage
 
+# Ollama silently truncates prompts longer than its default context (2-4k tokens), cutting off the
+# instructions. Size num_ctx to the request, in a few fixed steps so the model is not reloaded every call.
+_CTX_STEPS = (8192, 16384, 32768)
+_CHARS_PER_TOKEN = 3  # conservative for code
+
+
+def context_window(messages: Sequence[ChatMessage], max_output: int) -> int:
+    needed = sum(len(m.content) for m in messages) // _CHARS_PER_TOKEN + min(max_output, 4096) + 256
+    return next((step for step in _CTX_STEPS if step >= needed), _CTX_STEPS[-1])
+
 
 class OllamaAdapter(HTTPLLMProvider):
     kind: ClassVar[LLMProviderKind] = LLMProviderKind.OLLAMA
@@ -32,7 +42,11 @@ class OllamaAdapter(HTTPLLMProvider):
             "model": self.model,
             "messages": [m.model_dump() for m in messages],
             "stream": stream,
-            "options": {"temperature": self.config.temperature, "num_predict": self.config.max_tokens},
+            "options": {
+                "temperature": self.config.temperature,
+                "num_predict": self.config.max_tokens,
+                "num_ctx": context_window(messages, self.config.max_tokens),
+            },
         }
         if json_mode:
             payload["format"] = "json"

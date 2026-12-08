@@ -9,9 +9,9 @@ from pydantic import SecretStr
 from d3x_core.adapters.llm.anthropic_adapter import AnthropicAdapter
 from d3x_core.adapters.llm.deepseek_adapter import DeepSeekAdapter
 from d3x_core.adapters.llm.factory import PROVIDERS, LLMProviderFactory
-from d3x_core.adapters.llm.ollama_adapter import OllamaAdapter
+from d3x_core.adapters.llm.ollama_adapter import OllamaAdapter, context_window
 from d3x_core.adapters.llm.openai_adapter import OpenAIAdapter
-from d3x_core.domain.entities import FindingSource, Severity
+from d3x_core.domain.entities import Finding, FindingSource, Severity
 from d3x_core.domain.errors import LLMAuthError, LLMRateLimitError, LLMResponseError
 from d3x_core.domain.llm import (
     AnalysisTask,
@@ -22,7 +22,7 @@ from d3x_core.domain.llm import (
     ProviderProfile,
     TaskRoute,
 )
-from d3x_core.services.llm_analyzer import extract_json, parse_findings
+from d3x_core.services.llm_analyzer import extract_json, filter_manifest_findings, ground_findings, parse_findings
 
 MSGS = [ChatMessage(role="system", content="sys"), ChatMessage(role="user", content="hi")]
 
@@ -202,3 +202,37 @@ async def test_error_mapping_and_retry() -> None:
     bad_key = OpenAIAdapter(cfg(LLMProviderKind.OPENAI, retries=3), client=client(lambda r: httpx.Response(401)))
     with pytest.raises(LLMAuthError):
         await bad_key.complete(MSGS)
+
+
+def _f(title: str, **kw: object) -> Finding:
+    base: dict[str, object] = {"rule_id": "R", "severity": Severity.HIGH, "category": "code", "description": ""}
+    return Finding.model_validate(base | {"title": title} | kw)
+
+
+def test_ollama_context_window_fits_prompt() -> None:
+    small = [ChatMessage(role="user", content="x" * 1_000)]
+    large = [ChatMessage(role="user", content="x" * 30_000)]
+    assert context_window(small, 4096) == 8192
+    assert context_window(large, 4096) == 16384
+    assert context_window([ChatMessage(role="user", content="x" * 500_000)], 4096) == 32768
+
+
+def test_ground_findings_drops_invented_code_and_snaps_lines() -> None:
+    code = 'class A {\n  void a(Intent i) {\n    web.loadUrl(i.getStringExtra("u"));\n  }\n}\n'
+    real = _f("WebView loads extra", line=40, evidence='    3 web.loadUrl(i.getStringExtra("u"));')
+    echo = _f("Same line, other category", severity=Severity.LOW, evidence='web.loadUrl(i.getStringExtra("u"));')
+    fake = _f("Invented", evidence="Runtime.getRuntime().exec(cmd);")
+    bare = _f("No evidence")
+    kept = ground_findings([echo, fake, real, bare], code)
+    assert [(f.title, f.line) for f in kept] == [("WebView loads extra", 3)]
+
+
+def test_manifest_findings_deduplicated_and_capped() -> None:
+    static = [_f("Exported activity without permission: Deep", component="com.x.Deep", severity=Severity.LOW)]
+    llm = [
+        _f("Unprotected exported activity without permission", component="Deep", source=FindingSource.LLM),
+        _f("Intent redirection via deep link", component="com.x.Deep", source=FindingSource.LLM, confidence=0.9),
+    ]
+    [kept] = filter_manifest_findings(llm, static)
+    assert kept.title == "Intent redirection via deep link"
+    assert kept.severity is Severity.MEDIUM and kept.confidence == 0.6

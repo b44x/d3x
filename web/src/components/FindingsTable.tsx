@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, ChevronRight, FileCode2, Search, ShieldAlert, X } from "lucide-react";
+import { BadgeCheck, Bot, ChevronRight, CircleHelp, FileCode2, Search, ShieldAlert, ShieldOff, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { ApiError } from "@/lib/api";
@@ -123,7 +123,9 @@ export function FindingsTable({ jobId, findings }: { jobId: string; findings: Fi
                   >
                     <SeverityBadge severity={f.severity} />
                     <div className="min-w-0">
-                      <p className="truncate text-sm text-zinc-100">{f.title}</p>
+                      <p className={cn("truncate text-sm", f.ai_verdict === "false_positive" ? "text-zinc-500" : "text-zinc-100")}>
+                        {f.title}
+                      </p>
                       <p className="mt-0.5 flex items-center gap-2 truncate font-mono text-2xs text-zinc-500">
                         <span>{f.rule_id}</span>
                         {f.cwe && <span className="text-zinc-600">{f.cwe}</span>}
@@ -133,6 +135,7 @@ export function FindingsTable({ jobId, findings }: { jobId: string; findings: Fi
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {f.ai_verdict && <VerdictPill verdict={f.ai_verdict} />}
                       {f.source === "llm" && (
                         <Pill tone="violet">
                           <Bot className="h-3 w-3" /> AI
@@ -217,6 +220,7 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
                 {finding.model ?? "AI"}
               </Pill>
             )}
+            {finding.ai_verdict && <VerdictPill verdict={finding.ai_verdict} />}
           </div>
           <h3 className="text-sm font-semibold text-zinc-50">{finding.title}</h3>
           <p className="mt-0.5 font-mono text-2xs text-zinc-500">
@@ -230,6 +234,12 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
 
       <div className="space-y-4 px-4 py-4 text-sm">
         <Block title="Description">{finding.description}</Block>
+        {finding.ai_verdict && (
+          <Block title="AI review">
+            <span className="text-zinc-300">{VERDICT_META[finding.ai_verdict].long}</span>
+            {finding.ai_note && <span className="text-zinc-400">: {finding.ai_note}</span>}
+          </Block>
+        )}
         {finding.component && (
           <Block title="Component">
             <code className="break-all font-mono text-xs text-amber-300">{finding.component}</code>
@@ -275,5 +285,20 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
       <h4 className="mb-1.5 text-2xs font-semibold uppercase tracking-[0.12em] text-zinc-500">{title}</h4>
       <div className="text-[13px] leading-relaxed text-zinc-300">{children}</div>
     </section>
+  );
+}
+
+const VERDICT_META = {
+  confirmed: { label: "AI confirmed", long: "Confirmed by AI code review", tone: "rose", Icon: BadgeCheck },
+  false_positive: { label: "AI: likely FP", long: "AI code review marked this as a likely false positive", tone: "emerald", Icon: ShieldOff },
+  uncertain: { label: "AI unsure", long: "AI code review could not decide", tone: "zinc", Icon: CircleHelp },
+} as const;
+
+function VerdictPill({ verdict }: { verdict: NonNullable<Finding["ai_verdict"]> }) {
+  const { label, tone, Icon } = VERDICT_META[verdict];
+  return (
+    <Pill tone={tone}>
+      <Icon className="h-3 w-3" /> {label}
+    </Pill>
   );
 }

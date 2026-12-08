@@ -10,7 +10,7 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 from rich.table import Table
 from rich.text import Text
 
-from d3x_core.domain.entities import AppPackage, Finding, Severity
+from d3x_core.domain.entities import AIVerdict, AppPackage, Finding, Severity
 from d3x_core.domain.events import EventType, ProgressEvent, Stage
 from d3x_core.domain.jobs import AnalysisReport
 
@@ -145,6 +145,19 @@ def render_package(pkg: AppPackage) -> Panel:
     return Panel(grid, title="[bold]Package[/]", border_style="grey35", box=box.ROUNDED)
 
 
+_VERDICT_TAG = {
+    AIVerdict.CONFIRMED: "[red]AI✓[/]",
+    AIVerdict.FALSE_POSITIVE: "[green]FP?[/]",
+    AIVerdict.UNCERTAIN: "[dim]AI?[/]",
+}
+
+
+def _source_tag(f: Finding) -> str:
+    if f.source.value == "llm":
+        return "AI"
+    return _VERDICT_TAG[f.ai_verdict] if f.ai_verdict else ""
+
+
 def render_findings(findings: list[Finding], min_severity: Severity = Severity.INFO, limit: int = 60) -> Table:
     table = Table(box=box.SIMPLE_HEAD, header_style="bold grey70", expand=True, show_lines=False)
     table.add_column("Severity", no_wrap=True, width=10)
@@ -158,7 +171,9 @@ def render_findings(findings: list[Finding], min_severity: Severity = Severity.I
         title = Text(f.title)
         if f.cwe:
             title.append(f"  {f.cwe}", style="dim")
-        table.add_row(severity_badge(f.severity), f.rule_id, title, loc, "AI" if f.source.value == "llm" else "")
+        if f.ai_verdict is AIVerdict.FALSE_POSITIVE:
+            title.stylize("dim")
+        table.add_row(severity_badge(f.severity), f.rule_id, title, loc, _source_tag(f))
     if len(shown) > limit:
         table.caption = f"… {len(shown) - limit} more (use --json for the full report)"
     return table

@@ -1,0 +1,63 @@
+name: LLM end-to-end
+
+# Full pipeline against a real local model in Ollama (CPU). Slow, so it runs on demand and weekly,
+# not on every push.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Ollama model
+        default: qwen2.5-coder:3b
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llm-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ollama:
+    name: Ollama (${{ inputs.model || 'qwen2.5-coder:3b' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODEL: ${{ inputs.model || 'qwen2.5-coder:3b' }}
+      OLLAMA_MODELS: ${{ github.workspace }}/.ollama-models
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install d3x
+        run: pip install -e ".[dev]"
+
+      - name: Install Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # The installer starts a systemd service; run our own server so OLLAMA_MODELS (cached) is used.
+          sudo systemctl stop ollama 2>/dev/null || true
+          ollama --version
+      - name: Cache model
+        uses: actions/cache@v6
+        with:
+          path: .ollama-models
+          key: ollama-${{ env.MODEL }}
+      - name: Start Ollama and pull model
+        run: |
+          nohup ollama serve > ollama.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/tags >/dev/null && break; sleep 1; done
+          ollama pull "$MODEL"
+
+      - name: Pipeline against the model
+        env:
+          D3X_E2E_OLLAMA_MODEL: ${{ env.MODEL }}
+        run: pytest tests/test_llm_e2e.py -s -v
+
+      - name: Ollama log
+        if: failure()
+        run: grep -E "truncating|error|WARN" ollama.log | tail -50 || true

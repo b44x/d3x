@@ -155,6 +155,21 @@ the same retry/backoff (it honours `Retry-After`) and is mapped to typed errors 
 `LLMRateLimitError`, `LLMTimeoutError`, …). To add a provider, write one adapter class and add one
 `ProviderSpec` entry in `d3x_core/adapters/llm/factory.py`.
 
+### How AI output is kept honest
+
+Models, especially small local ones, hallucinate. d3x checks every answer in code before it becomes a finding:
+
+- **Static hints are reviewed, not replaced.** Code review returns a verdict for every rule hit in the file
+  (`confirmed`, `false_positive`, `uncertain`). Likely false positives stay in the report with a low weight in the
+  risk score, marked `FP?` in the CLI and dashboard, so a human can still overrule the model.
+- **Grounded evidence.** An AI code finding must quote a line that really exists in the decompiled file, or it is
+  dropped. Its line number is taken from where that quote is found, not from the model. One line yields at most
+  one finding.
+- **Manifest hypotheses stay hypotheses.** AI manifest findings that restate a static rule are dropped. The rest
+  have no code evidence, so they are capped at `medium` with confidence ≤ 0.6.
+- **Ollama context.** `num_ctx` is sized to each prompt (8k / 16k / 32k). Ollama's default window silently cuts
+  long prompts, instructions included.
+
 Settings live in `$D3X_HOME/llm_settings.json` (mode `0600`) and can be seeded from the environment:
 `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`,
 `D3X_LLM_ENABLED`, `D3X_LLM_PROVIDER`. The API never returns a key; it returns only a masked hint (`sk-…abcd`).
@@ -170,7 +185,7 @@ Settings live in `$D3X_HOME/llm_settings.json` (mode `0600`) and can be seeded f
 | Secrets | AWS keys, PEM private keys, Google API keys, Firebase URLs, credential-like literals |
 | WebView / IPC | JS bridges, universal file access, intent redirection, mutable `PendingIntent` |
 | Injection / code | SQL string concatenation, `Runtime.exec`, dynamic dex loading, sensitive logcat output |
-| AI (LLM) | attack-path chaining across components, data-flow review of exported entry points and statically flagged files |
+| AI (LLM) | attack-path chaining across components, data-flow review of exported entry points, verdicts on static findings (confirmed / likely false positive) |
 
 Findings carry CWE and OWASP MASVS references, a confidence score, and their file and line. Third-party library
 code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `--include-libs`.
@@ -225,6 +240,7 @@ d3x processes hostile binaries, so the defaults are defensive:
 
 ```bash
 pytest                    # unit + pipeline + API tests (no JADX or network needed)
+D3X_E2E_OLLAMA_MODEL=qwen2.5-coder:3b pytest tests/test_llm_e2e.py -s   # full pipeline on a real local model
 ruff check . && mypy d3x_core api cli
 cd web && npm run typecheck && npm run build
 ```

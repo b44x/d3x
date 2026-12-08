@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import zipfile
 from collections.abc import AsyncIterator, Sequence
@@ -57,16 +58,55 @@ class FakeLLM(BaseLLMProvider):
         super().__init__(config)
 
     async def complete(self, messages: Sequence[ChatMessage], *, json_mode: bool = False) -> LLMResponse:
-        finding = {
-            "title": "Intent redirection via deep link",
-            "severity": "high",
-            "category": "attack_surface",
-            "line": 4,
-            "description": "d",
-            "recommendation": "r",
-            "confidence": 0.8,
-        }
-        return LLMResponse(content=json.dumps({"findings": [finding]}), model=self.model, provider=self.kind)
+        prompt = messages[-1].content
+        if "Static hints to verify" in prompt:  # code review
+            hints = dict(re.findall(r"- (H\d+) \(line \d+\): (.+)", prompt))
+            by_title = {title: hid for hid, title in hints.items()}
+            body: dict[str, object] = {
+                "verdicts": [
+                    {
+                        "hint": by_title["SQL query built by string concatenation"],
+                        "verdict": "confirmed",
+                        "reason": "r",
+                    },
+                    {"hint": by_title["Weak cipher / ECB mode"], "verdict": "false_positive", "reason": "test"},
+                ],
+                "findings": [
+                    {  # real code, wrong line number: kept and snapped to line 4
+                        "title": "API key compiled into the app",
+                        "severity": "medium",
+                        "category": "secrets",
+                        "line": 1,
+                        "evidence": '    4 private static final String API_KEY = "sk_live_abcdef1234567890";',
+                    },
+                    {  # hallucinated code: dropped
+                        "title": "Intent data loaded into WebView",
+                        "severity": "high",
+                        "category": "webview",
+                        "line": 9,
+                        "evidence": "webView.loadUrl(getIntent().getDataString());",
+                    },
+                ],
+            }
+        else:  # manifest triage
+            body = {
+                "findings": [
+                    {  # restates static D3X-MAN-004: dropped
+                        "title": "Unprotected exported service without permission",
+                        "severity": "high",
+                        "category": "attack_surface",
+                        "component": "SyncService",
+                    },
+                    {  # new manifest-only hypothesis: kept, capped
+                        "title": "Intent redirection via deep link",
+                        "severity": "high",
+                        "category": "attack_surface",
+                        "component": "com.example.vuln.DeepLinkActivity",
+                        "confidence": 0.9,
+                    },
+                ]
+            }
+        return LLMResponse(content=json.dumps(body), model=self.model, provider=self.kind)
 
     async def stream(self, messages: Sequence[ChatMessage], *, json_mode: bool = False) -> AsyncIterator[StreamChunk]:
         for word in ("Overall ", "risk ", "is high."):
@@ -103,7 +143,14 @@ async def test_orchestrator_full_run(tmp_path: Path) -> None:
     report, _ = await orch.run("j1", apk, tmp_path / "work", AnalysisOptions(), sink)
 
     assert report.package.package_name == "com.example.vuln"
-    assert any(f.source.value == "llm" for f in report.findings)
+    llm = {f.title: f for f in report.findings if f.source.value == "llm"}
+    assert set(llm) == {"Intent redirection via deep link", "API key compiled into the app"}
+    hypothesis = llm["Intent redirection via deep link"]
+    assert hypothesis.severity.value == "medium" and hypothesis.confidence <= 0.6
+    assert llm["API key compiled into the app"].line == 4
+    by_rule = {f.rule_id: f for f in report.findings}
+    assert by_rule["D3X-SRC-013"].ai_verdict == "confirmed" and by_rule["D3X-SRC-013"].confidence >= 0.95
+    assert by_rule["D3X-SRC-011"].ai_verdict == "false_positive" and by_rule["D3X-SRC-011"].confidence <= 0.2
     assert any(f.rule_id == "D3X-SRC-005" for f in report.findings)
     assert report.summary == "Overall risk is high."
     assert set(report.models_used) == {"manifest_triage", "code_review", "summary"}

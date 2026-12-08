@@ -172,6 +172,14 @@ class FindingSource(StrEnum):
     LLM = "llm"
 
 
+class AIVerdict(StrEnum):
+    """An LLM's review of a static finding against the decompiled code."""
+
+    CONFIRMED = "confirmed"
+    FALSE_POSITIVE = "false_positive"
+    UNCERTAIN = "uncertain"
+
+
 class Finding(BaseModel):
     rule_id: str
     title: str
@@ -188,6 +196,8 @@ class Finding(BaseModel):
     masvs: str | None = None
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     model: str | None = Field(default=None, description="LLM that produced the finding, if any.")
+    ai_verdict: AIVerdict | None = Field(default=None, description="LLM review of a static finding.")
+    ai_note: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

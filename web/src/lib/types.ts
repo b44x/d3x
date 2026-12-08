@@ -97,7 +97,11 @@ export interface Finding {
   masvs: string | null;
   confidence: number;
   model: string | null;
+  ai_verdict: AIVerdict | null;
+  ai_note: string | null;
 }
+
+export type AIVerdict = "confirmed" | "false_positive" | "uncertain";
 
 export type GraphNodeKind = "actor" | "entry" | "component" | "app";
 

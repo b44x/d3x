@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from d3x_core.adapters.llm.factory import LLMProviderFactory
-from d3x_core.domain.entities import AppPackage, Finding, FindingSource, Severity
+from d3x_core.domain.entities import AIVerdict, AppPackage, Finding, FindingSource, Severity
 from d3x_core.domain.errors import D3xError, LLMError
 from d3x_core.domain.events import STAGE_ORDER, EventType, ProgressEvent, Stage
 from d3x_core.domain.jobs import AnalysisOptions, AnalysisReport
@@ -281,6 +281,7 @@ class AnalysisOrchestrator:
         sem = asyncio.Semaphore(concurrency)
         done = 0
         failures = 0
+        verdicts: dict[str, tuple[AIVerdict, str]] = {}
         hints_by_file: dict[str, list[Finding]] = defaultdict(list)
         for f in findings:
             if f.file and f.source is FindingSource.STATIC:
@@ -290,8 +291,14 @@ class AnalysisOrchestrator:
             nonlocal done, failures
             async with sem:
                 try:
-                    new = await analyzer.review_code(result.sources_dir / rel, rel, hints_by_file[rel], package)  # type: ignore[operator]
-                    await add_findings(new)
+                    review_result = await analyzer.review_code(
+                        result.sources_dir / rel,  # type: ignore[operator]
+                        rel,
+                        hints_by_file[rel],
+                        package,
+                    )
+                    verdicts.update(review_result.verdicts)
+                    await add_findings(review_result.findings)
                 except D3xError as exc:
                     failures += 1
                     await em.log(f"LLM review failed for {rel}: {exc.message}", "warn")
@@ -299,6 +306,10 @@ class AnalysisOrchestrator:
                 await em.progress(f"LLM reviewed {done}/{len(targets)}: {rel}", done / len(targets))
 
         await asyncio.gather(*(review(rel) for rel in targets))
+        applied = apply_verdicts(findings, verdicts)
+        if applied:
+            fps = sum(1 for v, _ in verdicts.values() if v is AIVerdict.FALSE_POSITIVE)
+            await em.log(f"LLM reviewed {applied} static findings ({fps} marked as likely false positives)")
         if failures:
             warnings.append(f"LLM code review failed for {failures}/{len(targets)} files")
         await em.end(f"LLM code review complete ({failures} failures)")
@@ -329,6 +340,24 @@ class AnalysisOrchestrator:
             await em.log(f"LLM summary failed: {exc.message}", "warn")
             return None
         return "".join(parts).strip() or None
+
+
+def apply_verdicts(findings: list[Finding], verdicts: dict[str, tuple[AIVerdict, str]]) -> int:
+    """Record LLM verdicts on static findings in place. Likely false positives keep a low weight in the risk score
+    instead of disappearing, so a reviewer can still overrule the model."""
+    applied = 0
+    for i, f in enumerate(findings):
+        if (hit := verdicts.get(f.id)) is None:
+            continue
+        verdict, note = hit
+        confidence = f.confidence
+        if verdict is AIVerdict.FALSE_POSITIVE:
+            confidence = min(confidence, 0.2)
+        elif verdict is AIVerdict.CONFIRMED:
+            confidence = max(confidence, 0.95)
+        findings[i] = f.model_copy(update={"ai_verdict": verdict, "ai_note": note or None, "confidence": confidence})
+        applied += 1
+    return applied
 
 
 def select_review_targets(sources_dir: Path, package: AppPackage, findings: list[Finding], limit: int) -> list[str]:
