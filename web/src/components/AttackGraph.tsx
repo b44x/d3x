@@ -16,7 +16,7 @@ import {
   type NodeProps,
   type NodeTypes,
 } from "@xyflow/react";
-import { Bug, Globe, Link2, Lock, LockOpen, Radio, Server, Smartphone, SquareStack, Database, Zap } from "lucide-react";
+import { Bug, Database, FileText, Globe, Link2, Lock, LockOpen, MoreHorizontal, Radio, Server, Smartphone, SquareStack, Zap } from "lucide-react";
 import { memo, useMemo } from "react";
 
 import type { AttackSurfaceGraph, GraphNode, Severity } from "@/lib/types";
@@ -129,13 +129,26 @@ ActorNode.displayName = "ActorNode";
 
 const EntryNode = memo(({ data }: NodeProps<FlowNode>) => {
   const kind = String(data.data.entry ?? "");
-  const Icon = kind === "uri" ? Link2 : kind === "authority" ? Database : Zap;
+  const local = kind === "uri" && /^(file|content):/.test(data.label);
+  const Icon = kind === "more" ? MoreHorizontal : local ? FileText : kind === "uri" ? Link2 : kind === "authority" ? Database : Zap;
+  const detail = Array.isArray(data.data.detail) ? (data.data.detail as string[]) : [];
   return (
-    <div className="flex w-[240px] items-center gap-2 rounded-lg border border-zinc-700/80 bg-zinc-900/90 px-2.5 py-1.5">
+    <div
+      title={detail.length ? detail.join("\n") : data.label}
+      className={cn(
+        "flex w-[240px] items-center gap-2 rounded-lg border bg-zinc-900/90 px-2.5 py-1.5",
+        kind === "more" ? "border-dashed border-zinc-700" : "border-zinc-700/80",
+      )}
+    >
       <Handle type="target" position={Position.Left} className={hidden} />
-      <Icon className={cn("h-3.5 w-3.5 shrink-0", kind === "uri" ? "text-amber-400" : "text-violet-300")} />
+      <Icon
+        className={cn(
+          "h-3.5 w-3.5 shrink-0",
+          kind === "more" ? "text-zinc-500" : kind === "uri" ? "text-amber-400" : "text-violet-300",
+        )}
+      />
       <div className="min-w-0">
-        <p className="truncate font-mono text-[11px] text-zinc-200" title={data.label}>
+        <p className="truncate font-mono text-[11px] text-zinc-200">
           {data.label}
         </p>
         <p className="text-[10px] uppercase tracking-wide text-zinc-500">{data.subtitle}</p>

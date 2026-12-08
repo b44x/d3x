@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass, field
 
 from d3x_core.domain.entities import AppPackage, Component, Finding, Severity
 from d3x_core.domain.graph import AttackSurfaceGraph, GraphEdge, GraphNode, GraphNodeKind
@@ -13,6 +14,56 @@ BROWSER_ID = "actor:browser"
 APP_ID = "app"
 
 _NOISY_ACTIONS = {"android.intent.action.MAIN", "android.intent.action.VIEW"}
+
+
+MAX_ENTRIES_PER_COMPONENT = 5
+
+
+@dataclass(frozen=True, slots=True)
+class _Entry:
+    key: str
+    label: str
+    subtitle: str
+    kind: str  # uri | action | authority | more
+    browser: bool = False
+    detail: list[str] = field(default_factory=list)
+
+
+def _component_entries(comp: Component) -> list[_Entry]:
+    """Entry points of one component, collapsed to scheme://host so path patterns don't explode the graph."""
+    out: dict[str, _Entry] = {}
+    links: dict[str, list[str]] = {}
+    for f in comp.intent_filters:
+        if not f.is_deep_link:
+            continue
+        for scheme in f.schemes:
+            for host in f.hosts or ("*",):
+                base = f"{scheme}://{host}"
+                links.setdefault(base, []).extend(f"{base}{p}" for p in (f.paths or ("",)))
+    for base, uris in links.items():
+        scheme = base.split("://", 1)[0]
+        out[f"uri:{base}"] = _Entry(
+            key=base,
+            label=base,
+            subtitle="deep link" if scheme not in ("file", "content") else f"{scheme} handler",
+            kind="uri",
+            browser=scheme not in ("file", "content"),
+            detail=sorted(set(uris))[:20],
+        )
+    for action in comp.actions:
+        if action not in _NOISY_ACTIONS:
+            out[f"act:{action}"] = _Entry(
+                key=action,
+                label=action.replace("android.intent.action.", "…action."),
+                subtitle="intent action",
+                kind="action",
+                detail=[action],
+            )
+    for authority in comp.authorities:
+        out[f"auth:{authority}"] = _Entry(
+            key=authority, label=f"content://{authority}", subtitle="content provider", kind="authority"
+        )
+    return list(out.values())
 
 
 def _nid(prefix: str, value: str) -> str:
@@ -78,56 +129,47 @@ def build_attack_surface(
             continue
 
         dangerous = not guarded and bool(comp_findings)
-        has_entry = False
-        for uri in comp.deep_links:
-            has_entry = True
-            eid = _nid("uri", uri)
-            nodes.setdefault(
-                eid, GraphNode(id=eid, kind=GraphNodeKind.ENTRY, label=uri, subtitle="deep link", data={"entry": "uri"})
-            )
-            if BROWSER_ID not in nodes:
-                nodes[BROWSER_ID] = GraphNode(
-                    id=BROWSER_ID,
-                    kind=GraphNodeKind.ACTOR,
-                    label="Web / Browser",
-                    subtitle="links, QR codes, redirects",
-                )
-            edge(BROWSER_ID, eid)
-            edge(ATTACKER_ID, eid)
-            edge(eid, cid, dangerous=dangerous)
-        for action in comp.actions:
-            if action in _NOISY_ACTIONS:
-                continue
-            has_entry = True
-            eid = _nid("act", action)
-            nodes.setdefault(
-                eid,
-                GraphNode(
-                    id=eid,
-                    kind=GraphNodeKind.ENTRY,
-                    label=action.replace("android.intent.action.", "…action."),
-                    subtitle="intent action",
-                    data={"entry": "action", "action": action},
-                ),
-            )
-            edge(ATTACKER_ID, eid)
-            edge(eid, cid, dangerous=dangerous)
-        for authority in comp.authorities:
-            has_entry = True
-            eid = _nid("auth", authority)
-            nodes.setdefault(
-                eid,
-                GraphNode(
-                    id=eid,
-                    kind=GraphNodeKind.ENTRY,
-                    label=f"content://{authority}",
-                    subtitle="content provider",
-                    data={"entry": "authority"},
-                ),
-            )
-            edge(ATTACKER_ID, eid)
-            edge(eid, cid, dangerous=dangerous)
-        if not has_entry:
+        entries = _component_entries(comp)
+        if not entries:
             edge(ATTACKER_ID, cid, label="explicit intent", dangerous=dangerous)
+            continue
+
+        shown, hidden = entries[:MAX_ENTRIES_PER_COMPONENT], entries[MAX_ENTRIES_PER_COMPONENT:]
+        if hidden:
+            # Collapse the long tail into one node so wide apps stay readable.
+            shown = [
+                *shown[: MAX_ENTRIES_PER_COMPONENT - 1],
+                _Entry(
+                    key=f"more:{comp.name}",
+                    label=f"+{len(hidden) + 1} more entry points",
+                    subtitle=comp.short_name,
+                    kind="more",
+                    browser=any(e.browser for e in entries[MAX_ENTRIES_PER_COMPONENT - 1 :]),
+                    detail=[e.label for e in entries[MAX_ENTRIES_PER_COMPONENT - 1 :]],
+                ),
+            ]
+        for entry in shown:
+            eid = _nid(entry.kind, entry.key)
+            nodes.setdefault(
+                eid,
+                GraphNode(
+                    id=eid,
+                    kind=GraphNodeKind.ENTRY,
+                    label=entry.label,
+                    subtitle=entry.subtitle,
+                    data={"entry": entry.kind, "detail": entry.detail},
+                ),
+            )
+            if entry.browser:
+                if BROWSER_ID not in nodes:
+                    nodes[BROWSER_ID] = GraphNode(
+                        id=BROWSER_ID,
+                        kind=GraphNodeKind.ACTOR,
+                        label="Web / Browser",
+                        subtitle="links, QR codes, redirects",
+                    )
+                edge(BROWSER_ID, eid)
+            edge(ATTACKER_ID, eid)
+            edge(eid, cid, dangerous=dangerous)
 
     return AttackSurfaceGraph(nodes=list(nodes.values()), edges=list(edges.values()))

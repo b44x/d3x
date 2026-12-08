@@ -106,3 +106,25 @@ def test_system_only_permission_guards_component(package: AppPackage) -> None:
     guarded = receiver.model_copy(update={"permission": "android.permission.DUMP"})
     pkg = package.model_copy(update={"components": [guarded]})
     assert not [f for f in scan_manifest(pkg) if f.rule_id == "D3X-MAN-004"]
+
+
+def test_attack_graph_collapses_entry_explosion(package: AppPackage) -> None:
+    from d3x_core.domain.entities import IntentFilter
+    from d3x_core.services.attack_surface import MAX_ENTRIES_PER_COMPONENT
+
+    deep = next(c for c in package.components if c.name.endswith("DeepLinkActivity"))
+    many = IntentFilter(
+        actions=("android.intent.action.VIEW",),
+        categories=("android.intent.category.BROWSABLE",),
+        schemes=tuple(f"s{i}" for i in range(12)),
+        hosts=("*",),
+        paths=tuple(f"/.*\\\\.ext{i}" for i in range(8)),
+    )
+    noisy = deep.model_copy(update={"intent_filters": [*deep.intent_filters, many]})
+    pkg = package.model_copy(update={"components": [noisy]})
+    graph = build_attack_surface(pkg, [])
+    entries = [n for n in graph.nodes if n.kind.value == "entry"]
+    assert len(entries) == MAX_ENTRIES_PER_COMPONENT
+    more = next(n for n in entries if n.data["entry"] == "more")
+    assert more.label.startswith("+") and len(more.data["detail"]) > 1
+    assert not any(".ext" in n.label for n in entries)  # path patterns never become nodes
