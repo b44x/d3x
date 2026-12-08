@@ -22,6 +22,7 @@ from d3x_core.services.attack_surface import build_attack_surface
 from d3x_core.services.llm_analyzer import LLMAnalyzer
 from d3x_core.services.poc_generator import build_pocs
 from d3x_core.services.security_scanner import scan_manifest, scan_sources, sort_findings
+from d3x_core.services.taint import find_flows, flows_to_findings
 
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
 
@@ -152,6 +153,19 @@ class AnalysisOrchestrator:
             await em.log(
                 f"{label}: scanned {stats.files_scanned} files ({stats.files_skipped} library/oversized skipped, "
                 f"{stats.hits_suppressed} repeated hits suppressed)"
+            )
+        if result.sources_dir is not None:
+            await em.progress("Tracing data flow from exported entry points", 0.8)
+            candidates = result.iter_source_files()
+            flows, tstats = await asyncio.to_thread(find_flows, package, result.sources_dir, candidates)
+            flow_findings = flows_to_findings(flows)
+            # A traced flow says more than a pattern hit on the same line: keep the flow.
+            covered = {(f.file, f.line, f.cwe) for f in flow_findings}
+            findings[:] = [f for f in findings if (f.file, f.line, f.cwe) not in covered]
+            await add_findings(flow_findings)
+            await em.log(
+                f"data flow: {tstats.flows} flows from attacker-controlled input in {tstats.files} files"
+                + (f" ({tstats.errors} files could not be analysed)" if tstats.errors else "")
             )
         await em.end(f"{len(findings)} static findings")
 

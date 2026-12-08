@@ -184,24 +184,32 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
   const [source, setSource] = useState<SourceFile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // Which file/line the source viewer shows: the finding itself, or a step of its data flow.
+  const [focus, setFocus] = useState<{ file: string | null; line: number | null }>({ file: finding.file, line: finding.line });
+  useEffect(() => setFocus({ file: finding.file, line: finding.line }), [finding]);
 
   useEffect(() => {
     setSource(null);
     setError(null);
-    if (!finding.file) return;
+    if (!focus.file) return;
     let cancelled = false;
     setLoading(true);
     useWorkspace
       .getState()
       .api()
-      .getSource(jobId, finding.file)
+      .getSource(jobId, focus.file)
       .then((s) => !cancelled && setSource(s))
       .catch((e: unknown) => !cancelled && setError(e instanceof ApiError ? e.message : "Failed to load source"))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [jobId, finding.file]);
+  }, [jobId, focus.file]);
+
+  const traceLines = useMemo(
+    () => finding.trace.filter((t) => (t.file ?? finding.file) === focus.file).map((t) => t.line),
+    [finding, focus.file],
+  );
 
   const m = SEVERITY_META[finding.severity];
 
@@ -245,6 +253,52 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
             <code className="break-all font-mono text-xs text-amber-300">{finding.component}</code>
           </Block>
         )}
+        {finding.trace.length > 0 && (
+          <Block title={`Data flow · ${finding.trace.length} steps`}>
+            <ol className="relative space-y-1 before:absolute before:bottom-3 before:left-[9px] before:top-3 before:w-px before:bg-zinc-800">
+              {finding.trace.map((step, i) => {
+                const file = step.file ?? finding.file;
+                const active = file === focus.file && step.line === focus.line;
+                const last = i === finding.trace.length - 1;
+                return (
+                  <li key={`${file}:${step.line}:${i}`}>
+                    <button
+                      onClick={() => setFocus({ file, line: step.line })}
+                      className={cn(
+                        "relative flex w-full items-start gap-2.5 rounded-md px-1 py-1 text-left transition-colors hover:bg-zinc-800/50",
+                        active && "bg-zinc-800/60",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "relative z-10 mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold",
+                          i === 0
+                            ? "border-amber-400/60 bg-amber-400/15 text-amber-300"
+                            : last
+                              ? "border-rose-400/60 bg-rose-500/15 text-rose-300"
+                              : "border-zinc-700 bg-zinc-900 text-zinc-400",
+                        )}
+                      >
+                        {i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                          <span className={cn(i === 0 ? "text-amber-200" : last ? "text-rose-200" : "text-zinc-300")}>{step.note}</span>
+                          <span className="font-mono text-2xs text-zinc-500">
+                            {file?.split("/").pop()}:{step.line}
+                          </span>
+                        </span>
+                        <code className="mt-0.5 block truncate font-mono text-2xs text-zinc-400" title={step.code}>
+                          {step.code}
+                        </code>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </Block>
+        )}
         {finding.evidence && (
           <Block title="Evidence">
             <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-zinc-800 bg-zinc-950 p-2.5 font-mono text-xs text-rose-200">
@@ -259,7 +313,7 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
             </p>
           </Block>
         )}
-        {finding.file && (
+        {focus.file && (
           <Block title="Source">
             {loading && <Skeleton className="h-64 w-full" />}
             {error && <p className="text-xs text-zinc-500">{error}</p>}
@@ -268,7 +322,8 @@ function FindingDetail({ jobId, finding, onClose }: { jobId: string; finding: Fi
                 code={source.content}
                 language={source.language}
                 title={`${source.path}${source.truncated ? " (truncated)" : ""}`}
-                focusLine={finding.line}
+                focusLine={focus.line}
+                markLines={traceLines}
                 maxHeight="max-h-[420px]"
               />
             )}

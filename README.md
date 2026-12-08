@@ -191,6 +191,29 @@ Settings live in `$D3X_HOME/llm_settings.json` (mode `0600`) and can be seeded f
 | Injection / code | SQL string concatenation, `Runtime.exec`, dynamic dex loading, sensitive logcat output |
 | AI (LLM) | attack-path chaining across components, data-flow review of exported entry points, verdicts on static findings (confirmed / likely false positive) |
 
+## Data flow
+
+Pattern rules see one line at a time. The data-flow pass (tree-sitter, no JVM) follows attacker-controlled input
+from the entry points of exported components to dangerous calls, and records every step:
+
+| Sources | Sinks |
+|---|---|
+| `getIntent()` / `onNewIntent` in activities, `onStartCommand` / `onBind` in services, `onReceive` in receivers, `query` / `openFile` / `call` … in providers, `@JavascriptInterface` methods | WebView `loadUrl` / `evaluateJavascript`, SQL (`rawQuery`, `execSQL`, selections), file paths, `openInputStream(uri)`, `startActivity` with a received Intent, `Runtime.exec` / `ProcessBuilder`, dex/class loading, reflection, `new URL(...)` |
+
+```
+1  intent extra         MainActivity.java:42   String url = getIntent().getStringExtra("url");
+2  passed to load()     MainActivity.java:47   load(url);
+3  WebView.loadUrl      MainActivity.java:88   webView.loadUrl(target);
+```
+
+Taint moves through assignments, string building, method calls within a class (and its outer classes), fields, and
+`AsyncTask.execute → doInBackground` across files. Comparisons (`equals`, `startsWith`, …), numeric
+parsing (`Integer.parseInt`) and `isX/hasX/check…` predicates return clean values. Components guarded by a signature permission are
+skipped. A flow replaces the single-line rule finding on the same line, and the dashboard shows the trace step by
+step next to the source. The analysis is not path-sensitive: a flow behind an allowlist check still needs a look.
+
+![Data-flow trace across two files in eduroamCAT](docs/screenshots/dataflow.png)
+
 Findings carry CWE and OWASP MASVS references, a confidence score, and their file and line. Third-party library
 code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `--include-libs`.
 

@@ -172,6 +172,17 @@ class FindingSource(StrEnum):
     LLM = "llm"
 
 
+class TraceStep(BaseModel):
+    """One hop of a data flow, from the attacker-controlled source to the sink."""
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int
+    code: str
+    note: str = ""
+    file: str | None = None
+
+
 class AIVerdict(StrEnum):
     """An LLM's review of a static finding against the decompiled code."""
 
@@ -198,6 +209,7 @@ class Finding(BaseModel):
     model: str | None = Field(default=None, description="LLM that produced the finding, if any.")
     ai_verdict: AIVerdict | None = Field(default=None, description="LLM review of a static finding.")
     ai_note: str | None = None
+    trace: list[TraceStep] = Field(default_factory=list, description="Data flow from source to sink.")
 
     @computed_field  # type: ignore[prop-decorator]
     @property

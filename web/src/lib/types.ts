@@ -99,6 +99,14 @@ export interface Finding {
   model: string | null;
   ai_verdict: AIVerdict | null;
   ai_note: string | null;
+  trace: TraceStep[];
+}
+
+export interface TraceStep {
+  line: number;
+  code: string;
+  note: string;
+  file: string | null;
 }
 
 export type AIVerdict = "confirmed" | "false_positive" | "uncertain";
