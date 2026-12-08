@@ -140,10 +140,13 @@ class JadxAdapter(BaseExtractor):
         cmd.append(str(apk))
 
         last_emit = 0.0
+        errors = 0
 
         async def on_line(line: str) -> None:
-            nonlocal last_emit
+            nonlocal last_emit, errors
             now = time.monotonic()
+            if "ERROR" in line:
+                errors += 1
             if m := _JADX_PROGRESS.search(line):
                 done, total = int(m.group(1)), max(int(m.group(2)), 1)
                 if now - last_emit >= _LOG_THROTTLE_S or done >= total:
@@ -157,7 +160,11 @@ class JadxAdapter(BaseExtractor):
         result = await run_process(cmd, timeout_s=self.settings.extract_timeout_s, on_line=on_line)
         if result.returncode != 0:
             if (out / "resources" / "AndroidManifest.xml").is_file():
-                warnings.append(f"jadx finished with errors (exit {result.returncode}); partial output used")
+                what = f"{errors} decompilation errors" if errors else f"exit code {result.returncode}"
+                warnings.append(
+                    f"JADX could not fully decompile some code ({what}); "
+                    "analysis uses the partial output, affected methods may be missing or shown as bytecode"
+                )
             else:
                 raise ExtractionError(f"jadx failed (exit {result.returncode})", detail="\n".join(result.tail))
 
