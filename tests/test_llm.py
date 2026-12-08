@@ -228,8 +228,12 @@ def test_ground_findings_drops_invented_code_and_snaps_lines() -> None:
 
 
 def test_manifest_findings_deduplicated_and_capped() -> None:
-    static = [_f("Exported activity without permission: Deep", component="com.x.Deep", severity=Severity.LOW)]
+    static = [
+        _f("Exported activity without permission: Deep", component="com.x.Deep", severity=Severity.LOW),
+        _f("Weak custom permission 'INTERNAL'", severity=Severity.MEDIUM),
+    ]
     llm = [
+        _f("Weak Custom Permission 'INTERNAL'", component="com.x", source=FindingSource.LLM),
         _f("Unprotected exported activity without permission", component="Deep", source=FindingSource.LLM),
         _f("Intent redirection via deep link", component="com.x.Deep", source=FindingSource.LLM, confidence=0.9),
     ]

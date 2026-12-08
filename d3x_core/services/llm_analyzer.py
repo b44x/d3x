@@ -188,7 +188,8 @@ def filter_manifest_findings(new: list[Finding], static: list[Finding]) -> list[
         for s in static:
             if s.source is not FindingSource.STATIC:
                 continue
-            if comp and _short(s.component) != comp:
+            # App-wide static rules have no component: compare those by title alone.
+            if comp and s.component and _short(s.component) != comp:
                 continue
             stoks = _tokens(s.title, {comp})
             if ftoks and stoks and len(ftoks & stoks) / min(len(ftoks), len(stoks)) >= 0.6:
