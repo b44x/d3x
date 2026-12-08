@@ -1,5 +1,5 @@
-# d3x API + CLI: Python 3.12, JRE 17, JADX and Apktool.
-FROM python:3.12-slim AS base
+# d3x API + CLI: Python 3.12, JRE 21, JADX and Apktool.
+FROM python:3.12-slim-trixie AS base
 
 ARG JADX_VERSION=1.5.1
 ARG APKTOOL_VERSION=2.10.0
@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     JAVA_OPTS="-Xmx4g"
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openjdk-17-jre-headless curl unzip ca-certificates tini \
+ && apt-get install -y --no-install-recommends openjdk-21-jre-headless curl unzip ca-certificates tini \
  && curl -fsSL -o /tmp/jadx.zip "https://github.com/skylot/jadx/releases/download/v${JADX_VERSION}/jadx-${JADX_VERSION}.zip" \
  && unzip -q /tmp/jadx.zip -d /opt/jadx && chmod +x /opt/jadx/bin/jadx \
  && curl -fsSL -o /opt/apktool.jar "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VERSION}/apktool_${APKTOOL_VERSION}.jar" \

@@ -7,6 +7,7 @@
 Decompile any `.apk` / `.xapk` with JADX, map every exported entry point, run deterministic AppSec rules,
 then let a local or cloud LLM of your choice look for the logic bugs the rules miss.
 
+[![CI](https://github.com/b44x/d3x/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/b44x/d3x/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI%20%2B%20SSE-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/UI-Next.js%2015-000000?logo=nextdotjs)
@@ -77,7 +78,7 @@ Then open **http://localhost:3000**. Both ports bind to `127.0.0.1` only.
 
 ### Local
 
-Requirements: Python 3.11+, Java 17+, [JADX](https://github.com/skylot/jadx) on `PATH` (or `D3X_JADX_BIN`). Apktool is optional and only used as a fallback.
+Requirements: Python 3.11+, Java 17+ (21 in Docker), [JADX](https://github.com/skylot/jadx) on `PATH` (or `D3X_JADX_BIN`). Apktool is optional and only used as a fallback.
 
 ```bash
 pip install -e ".[dev]"
