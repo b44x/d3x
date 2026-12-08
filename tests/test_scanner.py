@@ -66,3 +66,43 @@ def test_attack_surface_graph(package: AppPackage) -> None:
     for e in graph.edges:
         assert e.source in ids and e.target in ids
     assert any(e.dangerous for e in graph.edges)
+
+
+# -- regressions from real-world APKs ----------------------------------------------------
+
+
+def _scan_snippet(tmp_path: Path, code: str, rel: str = "com/example/app/X.java"):
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(code)
+    findings, _ = scan_sources([path], tmp_path)
+    return _rules(findings)
+
+
+def test_pem_header_parsers_are_not_secrets(tmp_path: Path) -> None:
+    code = """
+    class PEMDecoder {
+        boolean rsa(String s) { return s.startsWith("-----BEGIN RSA PRIVATE KEY-----"); }
+        void enc(StringBuilder sb) { sb.append("-----BEGIN OPENSSH PRIVATE KEY-----\\n"); }
+    }"""
+    assert "D3X-SRC-003" not in _scan_snippet(tmp_path, code)
+
+
+def test_embedded_private_key_still_detected(tmp_path: Path) -> None:
+    body = "MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gunVTLw7onLRnrq0"
+    escaped = f'String K = "-----BEGIN RSA PRIVATE KEY-----\\n{body}\\n-----END RSA PRIVATE KEY-----";'
+    concat = f'String K = "-----BEGIN PRIVATE KEY-----" +\n    "{body}";'
+    assert "D3X-SRC-003" in _scan_snippet(tmp_path, escaped, "a/A.java")
+    assert "D3X-SRC-003" in _scan_snippet(tmp_path, concat, "b/B.java")
+
+
+def test_no_arg_check_server_trusted_ignored(tmp_path: Path) -> None:
+    code = "class Spake2 { public void checkServerTrusted() {\n} }"
+    assert "D3X-SRC-005" not in _scan_snippet(tmp_path, code)
+
+
+def test_system_only_permission_guards_component(package: AppPackage) -> None:
+    receiver = next(c for c in package.components if c.name.endswith("PushReceiver"))
+    guarded = receiver.model_copy(update={"permission": "android.permission.DUMP"})
+    pkg = package.model_copy(update={"components": [guarded]})
+    assert not [f for f in scan_manifest(pkg) if f.rule_id == "D3X-MAN-004"]

@@ -47,12 +47,30 @@ def is_strong_permission(name: str | None, package: AppPackage) -> bool:
         level = (declared.protection_level or "normal").lower()
         return any(s in level for s in _STRONG_LEVELS)
     # Platform permissions guarding BIND_* / system-only actions are signature|privileged.
-    return name.startswith("android.permission.BIND_") or name in {
+    return name.startswith("android.permission.BIND_") or name in SYSTEM_ONLY_PERMISSIONS
+
+
+# Platform permissions that third-party apps cannot obtain (signature / privileged / development).
+SYSTEM_ONLY_PERMISSIONS: frozenset[str] = frozenset(
+    {
         "android.permission.BROADCAST_SMS",
         "android.permission.BROADCAST_WAP_PUSH",
+        "android.permission.BROADCAST_PACKAGE_REMOVED",
+        "android.permission.DUMP",
+        "android.permission.INSTALL_PACKAGES",
+        "android.permission.DELETE_PACKAGES",
+        "android.permission.PACKAGE_USAGE_STATS",
+        "android.permission.WRITE_SECURE_SETTINGS",
+        "android.permission.MANAGE_DOCUMENTS",
+        "android.permission.STATUS_BAR_SERVICE",
+        "android.permission.SEND_RESPOND_VIA_MESSAGE",
+        "android.permission.CALL_PRIVILEGED",
+        "android.permission.START_VIEW_PERMISSION_USAGE",
+        "android.permission.MODIFY_PHONE_STATE",
         "com.google.android.c2dm.permission.SEND",
         "com.google.android.gms.auth.api.phone.permission.SEND",
     }
+)
 
 
 _COMPONENT_SEVERITY = {
@@ -433,7 +451,11 @@ SOURCE_RULES: tuple[SourceRule, ...] = (
         "Embedded private key",
         Severity.CRITICAL,
         FindingCategory.SECRETS,
-        _rx(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"),
+        # Header alone is how key parsers recognise formats; require actual base64 key material after it.
+        _rx(
+            r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
+            r"(?:\\[rn]|\s|\"\s*\+\s*\")*[A-Za-z0-9+/=]{48,}"
+        ),
         "A PEM private key is shipped inside the APK.",
         "Remove the key and rotate it; keep private keys server-side or in Android Keystore.",
         "CWE-321",
@@ -460,7 +482,8 @@ SOURCE_RULES: tuple[SourceRule, ...] = (
         "TrustManager accepts all certificates",
         Severity.HIGH,
         FindingCategory.NETWORK,
-        _rx(r"void\s+checkServerTrusted\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{\s*\}"),
+        # The X509TrustManager overrides take (chain, authType[, socket|engine]); no-arg methods are unrelated.
+        _rx(r"void\s+checkServerTrusted\s*\([^),]+,[^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{\s*\}"),
         "An X509TrustManager with an empty checkServerTrusted() disables TLS certificate validation.",
         "Use the platform default TrustManager; implement certificate pinning via network security config.",
         "CWE-295",
@@ -706,6 +729,13 @@ LIBRARY_PREFIXES: tuple[str, ...] = (
     "com/crashlytics/",
     "com/appsflyer/",
     "com/adjust/",
+    "org/conscrypt/",
+    "org/bouncycastle/",
+    "org/spongycastle/",
+    "org/slf4j/",
+    "io/ktor/",
+    "coil/",
+    "org/chromium/",
 )
 
 MAX_FILE_BYTES = 1_500_000
