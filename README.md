@@ -1,0 +1,212 @@
+<div align="center">
+
+# d3x
+
+**Local, AI-driven Android AppSec & reverse-engineering platform.**
+
+Decompile any `.apk` / `.xapk` with JADX, map every exported entry point, run deterministic AppSec rules,
+then let a local or cloud LLM of your choice look for the logic bugs the rules miss.
+
+![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/API-FastAPI%20%2B%20SSE-009688?logo=fastapi&logoColor=white)
+![Next.js](https://img.shields.io/badge/UI-Next.js%2015-000000?logo=nextdotjs)
+![JADX](https://img.shields.io/badge/decompiler-JADX-orange)
+![mypy](https://img.shields.io/badge/mypy-strict-2A6DB2)
+![Offline](https://img.shields.io/badge/privacy-offline%20mode-10B981)
+
+</div>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Interfaces
+        CLI["d3x CLI<br/>typer + rich"]
+        API["REST + SSE API<br/>FastAPI"]
+        WEB["Dashboard<br/>Next.js 15 · xyflow · zustand"]
+    end
+
+    subgraph Core["d3x_core (hexagonal)"]
+        ORCH["AnalysisOrchestrator"]
+        SCAN["SecurityScanner<br/>manifest + source rules"]
+        GRAPH["Attack-surface builder"]
+        LLMA["LLMAnalyzer<br/>triage · code review · summary"]
+        PX["port: BaseExtractor"]
+        PL["port: BaseLLMProvider"]
+    end
+
+    subgraph Adapters
+        JADX["JadxAdapter<br/>jadx / apktool subprocesses"]
+        F["LLMProviderFactory"]
+        DS["DeepSeek V3 / R1"]
+        OL["Ollama · LM Studio<br/>(offline)"]
+        AN["Anthropic"]
+        OA["OpenAI · OpenRouter · custom"]
+    end
+
+    WEB -- "upload, SSE events" --> API
+    CLI --> ORCH
+    API --> ORCH
+    ORCH --> PX --> JADX
+    ORCH --> SCAN --> GRAPH
+    ORCH --> LLMA --> PL --> F
+    F --> DS & OL & AN & OA
+```
+
+**Pipeline:** `ingest → extract (JADX) → manifest → static rules → AI manifest triage → AI code review → report`.
+Each stage emits typed `ProgressEvent`s, which the CLI renders as Rich progress bars and the API streams over
+Server-Sent Events. Streams can resume with `Last-Event-ID`.
+
+## Quick start
+
+### Docker (API, dashboard and toolchain)
+
+```bash
+docker compose up --build
+```
+
+To also run a bundled Ollama for fully offline AI analysis:
+
+```bash
+OLLAMA_BASE_URL=http://ollama:11434 D3X_LLM_ENABLED=true docker compose --profile ollama up --build
+```
+
+Then open **http://localhost:3000**. Both ports bind to `127.0.0.1` only.
+
+### Local
+
+Requirements: Python 3.11+, Java 17+, [JADX](https://github.com/skylot/jadx) on `PATH` (or `D3X_JADX_BIN`). Apktool is optional and only used as a fallback.
+
+```bash
+pip install -e ".[dev]"
+d3x doctor                       # verify java / jadx / apktool
+d3x serve                        # API on http://127.0.0.1:8000  (docs: /api/docs)
+```
+
+```bash
+cd web && npm install && npm run dev   # dashboard on http://localhost:3000
+```
+
+## CLI
+
+```bash
+# Static analysis only (no data leaves the machine)
+d3x analyze app.apk
+
+# 100% offline AI with a local Ollama model
+d3x analyze app.xapk -p ollama -m qwen2.5-coder:14b
+
+# Per-task routing: local model for the manifest, DeepSeek-R1 for deep code logic
+d3x analyze app.apk \
+  -t manifest_triage=ollama:qwen2.5-coder:14b \
+  -t code_review=deepseek:deepseek-reasoner \
+  -t summary=anthropic:claude-sonnet-4-5
+
+# CI gate: SARIF for GitHub code scanning, exit 2 on any high+ finding
+d3x analyze app.apk --sarif d3x.sarif --json report.json --fail-on high
+
+d3x providers                     # list providers / default models / key status
+d3x test-llm deepseek             # connectivity + auth + model list
+```
+
+## LLM providers
+
+| Provider | Mode | Adapter | Notes |
+|---|---|---|---|
+| **Ollama** | offline | native `/api/chat` (NDJSON) | `format: json`, `<think>` traces handled |
+| **LM Studio** | offline | OpenAI-compatible | `http://localhost:1234/v1` |
+| **DeepSeek** | cloud | OpenAI-compatible | `deepseek-chat` (V3), `deepseek-reasoner` (R1, streams `reasoning_content`) |
+| **Anthropic** | cloud | Messages API + SSE | system prompt split, thinking deltas supported |
+| **OpenAI** | cloud | Chat Completions | JSON mode |
+| **OpenRouter** | cloud | OpenAI-compatible | any hosted model |
+| **Custom** | either | OpenAI-compatible | vLLM, llama.cpp, LiteLLM, … |
+
+Every adapter implements `BaseLLMProvider` (`complete`, `stream`, `list_models`, `health_check`). Each one gets
+the same retry/backoff (it honours `Retry-After`) and is mapped to typed errors (`LLMAuthError`,
+`LLMRateLimitError`, `LLMTimeoutError`, …). To add a provider, write one adapter class and add one
+`ProviderSpec` entry in `d3x_core/adapters/llm/factory.py`.
+
+Settings live in `$D3X_HOME/llm_settings.json` (mode `0600`) and can be seeded from the environment:
+`DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`,
+`D3X_LLM_ENABLED`, `D3X_LLM_PROVIDER`. The API never returns a key; it returns only a masked hint (`sk-…abcd`).
+
+## What it detects
+
+| Area | Examples |
+|---|---|
+| Manifest | `debuggable`, `allowBackup`, cleartext traffic, `testOnly`, outdated `minSdk` |
+| Attack surface | exported activities/services/receivers/providers without signature permissions, weak custom permissions, `grantUriPermissions` providers, custom-scheme & unverified App Links, `file://`/`content://` handlers, StrandHogg task hijacking |
+| Network / TLS | trust-all `TrustManager`, allow-all `HostnameVerifier`, `onReceivedSslError → proceed()`, hardcoded `http://` |
+| Crypto | ECB / DES / RC4, MD5 / SHA-1 |
+| Secrets | AWS keys, PEM private keys, Google API keys, Firebase URLs, credential-like literals |
+| WebView / IPC | JS bridges, universal file access, intent redirection, mutable `PendingIntent` |
+| Injection / code | SQL string concatenation, `Runtime.exec`, dynamic dex loading, sensitive logcat output |
+| AI (LLM) | attack-path chaining across components, data-flow review of exported entry points and statically flagged files |
+
+Findings carry CWE and OWASP MASVS references, a confidence score, and their file and line. Third-party library
+code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `--include-libs`.
+
+## REST / SSE API
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/v1/upload` | multipart `.apk`/`.xapk` → `202` + job (`decompile`, `use_llm`, `include_libraries`) |
+| `GET` | `/api/v1/jobs/{id}/events` | **SSE**: `stage`, `progress`, `log`, `package`, `finding`, `llm_token`, `done`, `error` |
+| `GET` | `/api/v1/jobs` · `/jobs/{id}` | job list / status |
+| `GET` | `/api/v1/jobs/{id}/report` | full report: findings, attack graph, risk score, summary |
+| `GET` | `/api/v1/jobs/{id}/graph` · `/manifest` · `/findings?min_severity=` | report slices |
+| `GET` | `/api/v1/jobs/{id}/source?path=` | decompiled source (path-traversal guarded) |
+| `POST` · `DELETE` | `/api/v1/jobs/{id}/cancel` · `/jobs/{id}` | cancel (kills the JVM process group) / delete |
+| `GET` · `PUT` | `/api/v1/llm/settings` | masked settings / partial update |
+| `GET` · `POST` | `/api/v1/llm/providers` · `/llm/test` | provider catalog / live connectivity test |
+
+```bash
+curl -F file=@app.apk http://127.0.0.1:8000/api/v1/upload
+curl -N http://127.0.0.1:8000/api/v1/jobs/<id>/events
+```
+
+## Hardening
+
+d3x processes hostile binaries, so the defaults are defensive:
+
+- Uploads are streamed with a size cap and checked for extension and ZIP magic bytes. XAPKs are unpacked with
+  zip-slip, entry-count and compression-ratio (zip-bomb) guards.
+- Decoded manifests are parsed with `defusedxml`, which blocks XXE and entity expansion.
+- Subprocesses run without a shell, in their own process group, with hard timeouts. Cancelling a job kills the
+  whole JVM tree.
+- LLM prompts treat code and manifest text as data, and model output is validated against a schema before it
+  becomes a finding.
+- Ports bind to loopback. Set `D3X_API_TOKEN` to require bearer auth (EventSource falls back to `?token=`).
+  Containers run as non-root with `no-new-privileges`.
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `D3X_HOME` | `~/.d3x` | settings + workspace root |
+| `D3X_JADX_BIN` / `D3X_APKTOOL_BIN` | `PATH` lookup | decompiler binaries |
+| `D3X_JADX_THREADS` | `cpu/2` | JADX worker threads |
+| `D3X_EXTRACT_TIMEOUT` | `900` | seconds per decompiler run |
+| `D3X_MAX_UPLOAD_MB` / `D3X_MAX_UNPACKED_MB` | `512` / `2048` | ingestion limits |
+| `D3X_API_TOKEN` | unset | enable bearer auth |
+| `D3X_CORS_ORIGINS` | `http://localhost:3000` | comma-separated |
+| `NEXT_PUBLIC_D3X_API_URL` | `http://localhost:8000` | dashboard → API (also editable in the UI) |
+
+## Development
+
+```bash
+pytest                    # unit + pipeline + API tests (no JADX or network needed)
+ruff check . && mypy d3x_core api cli
+cd web && npm run typecheck && npm run build
+```
+
+```text
+d3x_core/   domain (entities, events, jobs) · ports · adapters (extractors, llm) · services
+api/        FastAPI app, routes (upload, jobs, SSE stream, llm), pydantic schemas
+cli/        typer entrypoint + rich display
+web/        Next.js 15 App Router dashboard
+```
+
+> Use d3x only on applications you are authorized to test.

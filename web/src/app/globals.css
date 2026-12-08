@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    @apply bg-zinc-950 text-zinc-200 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+  ::selection {
+    @apply bg-cyan-400/30 text-white;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(63 63 70) transparent;
+  }
+}
+
+/* React Flow dark theme alignment */
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-controls-button-background-color: rgb(24 24 27);
+  --xy-controls-button-background-color-hover: rgb(39 39 42);
+  --xy-controls-button-color: rgb(161 161 170);
+  --xy-controls-button-border-color: rgb(39 39 42);
+  --xy-edge-label-background-color: rgb(9 9 11);
+}
+.react-flow__node {
+  @apply font-sans;
+}

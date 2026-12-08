@@ -1,0 +1,62 @@
+# docker compose up --build            -> API on :8000, dashboard on :3000
+# docker compose --profile ollama up   -> also runs a bundled Ollama for offline AI
+name: d3x
+
+services:
+  api:
+    build: .
+    image: d3x-api:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000" # loopback only: d3x handles untrusted binaries
+    environment:
+      D3X_CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      D3X_API_TOKEN: ${D3X_API_TOKEN:-}
+      D3X_LLM_ENABLED: ${D3X_LLM_ENABLED:-false}
+      D3X_LLM_PROVIDER: ${D3X_LLM_PROVIDER:-ollama}
+      # Ollama / LM Studio running on the host, or the bundled ollama service below.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      LMSTUDIO_BASE_URL: ${LMSTUDIO_BASE_URL:-http://host.docker.internal:1234/v1}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      D3X_JADX_THREADS: ${D3X_JADX_THREADS:-4}
+    volumes:
+      - d3x-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          memory: 6g
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_D3X_API_URL: ${D3X_PUBLIC_API_URL:-http://localhost:8000}
+    image: d3x-web:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  d3x-data:
+  ollama-models:

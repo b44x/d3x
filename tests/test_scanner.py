@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from d3x_core.domain.entities import AppPackage, Severity
+from d3x_core.services.attack_surface import build_attack_surface
+from d3x_core.services.security_scanner import scan_manifest, scan_sources, sort_findings
+
+
+def _rules(findings) -> dict[str, list]:
+    out: dict[str, list] = {}
+    for f in findings:
+        out.setdefault(f.rule_id, []).append(f)
+    return out
+
+
+def test_manifest_rules(package: AppPackage) -> None:
+    rules = _rules(scan_manifest(package))
+    assert "D3X-MAN-001" in rules  # debuggable
+    assert "D3X-MAN-003" in rules  # cleartext
+    exported = {f.component for f in rules["D3X-MAN-004"]}
+    assert "com.example.vuln.SyncService" in exported  # guarded only by a normal-level permission
+    assert "com.example.vuln.PushReceiver" in exported
+    assert "com.example.vuln.DataProvider" in exported
+    assert "com.example.vuln.SafeService" not in exported  # signature permission
+    assert "com.example.vuln.BootReceiver" not in exported  # system-only broadcast
+    assert "com.example.vuln.MainActivity" not in exported  # launcher
+    assert {f.severity for f in rules["D3X-MAN-005"]} == {Severity.HIGH}
+    assert any("vulnapp" in f.title for f in rules["D3X-MAN-007"])
+    assert "D3X-MAN-006" in rules  # weak custom permission
+    assert "D3X-MAN-010" in rules  # singleTask + targetSdk 29
+    assert any("READ_SMS" in f.title for f in rules["D3X-MAN-011"])
+
+
+def test_source_rules_skip_libraries(sources_dir: Path) -> None:
+    findings, stats = scan_sources(sorted(sources_dir.rglob("*.java")), sources_dir)
+    rules = _rules(findings)
+    assert {"D3X-SRC-001", "D3X-SRC-004", "D3X-SRC-005", "D3X-SRC-011", "D3X-SRC-013"} <= rules.keys()
+    assert "D3X-SRC-015" not in rules  # androidx/ excluded by default
+    assert stats.files_skipped == 1
+    trust = rules["D3X-SRC-005"][0]
+    assert trust.file == "com/example/vuln/NetUtil.java"
+    assert trust.line == 8
+
+    with_libs, _ = scan_sources(sorted(sources_dir.rglob("*.java")), sources_dir, include_libraries=True)
+    assert "D3X-SRC-015" in _rules(with_libs)
+
+
+def test_sorting_and_dedupe(package: AppPackage) -> None:
+    findings = scan_manifest(package)
+    ordered = sort_findings(findings + findings)
+    assert len(ordered) == len({f.id for f in findings})
+    ranks = [f.severity.rank for f in ordered]
+    assert ranks == sorted(ranks, reverse=True)
+
+
+def test_attack_surface_graph(package: AppPackage) -> None:
+    findings = sort_findings(scan_manifest(package))
+    graph = build_attack_surface(package, findings)
+    ids = {n.id for n in graph.nodes}
+    assert {"app", "actor:apps", "actor:browser"} <= ids
+    labels = {n.label for n in graph.nodes}
+    assert "vulnapp://open" in labels
+    assert "content://com.example.vuln.data" in labels
+    assert "FileProvider" not in labels  # not exported
+    for e in graph.edges:
+        assert e.source in ids and e.target in ids
+    assert any(e.dangerous for e in graph.edges)
