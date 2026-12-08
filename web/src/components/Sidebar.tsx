@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Settings2, Trash2 } from "lucide-react";
+import { Github, Plus, Settings2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { Health, Job } from "@/lib/types";
@@ -139,6 +139,17 @@ export function Sidebar() {
         >
           <Settings2 className="h-3.5 w-3.5" /> Models & connection
         </button>
+        <a
+          href="https://github.com/b44x/d3x"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between px-2.5 pt-1 text-2xs text-zinc-600 transition-colors hover:text-zinc-300"
+        >
+          <span className="flex items-center gap-1.5 font-mono">
+            <Github className="h-3 w-3" /> b44x/d3x
+          </span>
+          <span>© Michell Hoduń</span>
+        </a>
       </div>
     </aside>
   );
