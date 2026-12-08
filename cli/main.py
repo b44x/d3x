@@ -22,6 +22,7 @@ from cli.display import (
     render_counts,
     render_findings,
     render_package,
+    render_pocs,
     render_summary,
 )
 from d3x_core import __version__
@@ -35,6 +36,7 @@ from d3x_core.domain.llm import AnalysisTask, LLMConfig, LLMProviderKind, LLMSet
 from d3x_core.services.exporters import to_sarif
 from d3x_core.services.llm_settings_store import LLMSettingsStore
 from d3x_core.services.orchestrator import AnalysisOrchestrator
+from d3x_core.services.poc_generator import poc_script
 
 app = typer.Typer(
     name="d3x",
@@ -127,6 +129,9 @@ def analyze(
     max_files: Annotated[int | None, typer.Option("--max-files", min=0, help="Max files for LLM review.")] = None,
     json_out: Annotated[Path | None, typer.Option("--json", help="Write the full JSON report here.")] = None,
     sarif_out: Annotated[Path | None, typer.Option("--sarif", help="Write a SARIF 2.1.0 report here.")] = None,
+    poc_out: Annotated[
+        Path | None, typer.Option("--poc-script", help="Write adb PoC commands for exported components here.")
+    ] = None,
     min_severity: Annotated[Severity, typer.Option("--min-severity", help="Lowest severity to print.")] = Severity.LOW,
     fail_on: Annotated[Severity | None, typer.Option("--fail-on", help="Exit 2 if any finding >= severity.")] = None,
     workdir: Annotated[Path | None, typer.Option("--workdir", help="Keep decompiled output in this directory.")] = None,
@@ -194,6 +199,10 @@ def analyze(
     if sarif_out:
         sarif_out.write_text(json.dumps(to_sarif(report), indent=2), encoding="utf-8")
         console.print(f"[dim]SARIF report → {sarif_out}[/]")
+    if poc_out:
+        poc_out.write_text(poc_script(report.package, report.pocs), encoding="utf-8")
+        poc_out.chmod(0o755)
+        console.print(f"[dim]PoC script → {poc_out}[/]")
     if fail_on and any(f.severity.rank >= fail_on.rank for f in report.findings):
         raise typer.Exit(2)
 
@@ -204,6 +213,8 @@ def _print_report(report: AnalysisReport, min_severity: Severity) -> None:
     if report.package.exported_components:
         console.print(render_attack_surface(report.package))
     console.print(render_findings(report.findings, min_severity))
+    if report.pocs:
+        console.print(render_pocs(report.pocs))
     console.print(render_counts(report))
     if panel := render_summary(report):
         console.print(panel)

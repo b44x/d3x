@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -13,6 +14,8 @@ from api.models.schemas import JobOut, SourceFileOut
 from d3x_core.domain.entities import Finding, Severity
 from d3x_core.domain.graph import AttackSurfaceGraph
 from d3x_core.domain.jobs import AnalysisReport
+from d3x_core.domain.poc import ComponentPoc
+from d3x_core.services.poc_generator import poc_script
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -67,6 +70,22 @@ async def get_findings(
 @router.get("/{job_id}/graph", response_model=AttackSurfaceGraph)
 async def get_graph(job_id: str, c: ContainerDep) -> AttackSurfaceGraph:
     return _report_or_409(c, job_id).graph
+
+
+@router.get("/{job_id}/pocs", response_model=list[ComponentPoc])
+async def get_pocs(job_id: str, c: ContainerDep) -> list[ComponentPoc]:
+    return _report_or_409(c, job_id).pocs
+
+
+@router.get("/{job_id}/poc.sh", response_class=PlainTextResponse)
+async def get_poc_script(job_id: str, c: ContainerDep) -> PlainTextResponse:
+    report = _report_or_409(c, job_id)
+    name = "d3x-poc-" + re.sub(r"[^A-Za-z0-9._-]", "_", report.package.package_name) + ".sh"
+    return PlainTextResponse(
+        poc_script(report.package, report.pocs),
+        media_type="text/x-shellscript",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.get("/{job_id}/manifest", response_class=PlainTextResponse)

@@ -20,6 +20,7 @@ from d3x_core.ports.extractor import BaseExtractor, ExtractionResult
 from d3x_core.ports.llm import BaseLLMProvider
 from d3x_core.services.attack_surface import build_attack_surface
 from d3x_core.services.llm_analyzer import LLMAnalyzer
+from d3x_core.services.poc_generator import build_pocs
 from d3x_core.services.security_scanner import scan_manifest, scan_sources, sort_findings
 
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
@@ -216,6 +217,7 @@ class AnalysisOrchestrator:
             await em.begin(Stage.REPORT, "Building attack surface graph & report")
             ordered = sort_findings(findings)
             graph = build_attack_surface(package, ordered)
+            pocs = await asyncio.to_thread(build_pocs, package, result.sources_dir)
             summary_llm = provider_for(AnalysisTask.SUMMARY)
             if summary_llm is not None:
                 summary = await self._stream_summary(em, summary_llm, package, ordered, warnings)
@@ -227,6 +229,7 @@ class AnalysisOrchestrator:
             package=package,
             findings=ordered,
             graph=graph,
+            pocs=pocs,
             summary=summary,
             models_used=models_used,
             duration_s=round(time.perf_counter() - started, 2),

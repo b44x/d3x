@@ -10,6 +10,7 @@ import {
   Network,
   ShieldAlert,
   Square,
+  TerminalSquare,
   Timer,
 } from "lucide-react";
 import { Fragment, useMemo, useState, type ReactNode } from "react";
@@ -23,6 +24,7 @@ import { AttackGraph } from "./AttackGraph";
 import { FindingsTable } from "./FindingsTable";
 import { ManifestViewer, PermissionsMatrix } from "./ManifestInspector";
 import { ActivityLog, PipelineProgress } from "./PipelineProgress";
+import { PocPanel } from "./PocPanel";
 import { Button } from "./ui/button";
 import { Card, EmptyState, Pill, Skeleton, Tabs } from "./ui/primitives";
 
@@ -54,6 +56,7 @@ export function JobWorkspace({ jobId }: { jobId: string }) {
   const tabs: { id: WorkspaceTab; label: string; icon: ReactNode; count?: number }[] = [
     { id: "graph", label: "Attack surface", icon: <Network className="h-3.5 w-3.5" /> },
     { id: "findings", label: "Findings", icon: <ShieldAlert className="h-3.5 w-3.5" />, count: Object.values(counts).reduce((a, b) => a + b, 0) },
+    { id: "poc", label: "PoC", icon: <TerminalSquare className="h-3.5 w-3.5" />, count: report?.pocs?.filter((p) => !p.guarded).length },
     { id: "manifest", label: "Manifest", icon: <FileCode2 className="h-3.5 w-3.5" /> },
     { id: "permissions", label: "Permissions", icon: <KeyRound className="h-3.5 w-3.5" /> },
     { id: "activity", label: "Activity", icon: <Activity className="h-3.5 w-3.5" /> },
@@ -184,6 +187,12 @@ export function JobWorkspace({ jobId }: { jobId: string }) {
               <GraphPlaceholder failed={job.status === "failed"} />
             ))}
           {tab === "findings" && <FindingsTable jobId={jobId} findings={findings} />}
+          {tab === "poc" &&
+            (report ? (
+              <PocPanel jobId={jobId} pocs={report.pocs ?? []} packageName={report.package.package_name} />
+            ) : (
+              <Skeleton className="h-96 w-full" />
+            ))}
           {tab === "manifest" &&
             (report ? <ManifestViewer jobId={jobId} focusComponent={focusComponent} /> : <Skeleton className="h-[560px] w-full" />)}
           {tab === "permissions" &&

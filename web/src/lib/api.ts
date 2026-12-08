@@ -75,6 +75,7 @@ export function createApiClient({ baseUrl, token }: ApiConfig) {
     deleteJob: (id: string) => request<void>(`/jobs/${id}`, { method: "DELETE" }),
     getReport: (id: string) => request<AnalysisReport>(`/jobs/${id}/report`),
     getManifest: (id: string) => request<string>(`/jobs/${id}/manifest`, {}, "text"),
+    getPocScript: (id: string) => request<string>(`/jobs/${id}/poc.sh`, {}, "text"),
     getSource: (id: string, path: string) =>
       request<SourceFile>(`/jobs/${id}/source?path=${encodeURIComponent(path)}`),
     providers: () => request<ProviderCatalogItem[]>("/llm/providers"),

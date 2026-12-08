@@ -33,8 +33,12 @@ then let a local or cloud LLM of your choice look for the logic bugs the rules m
     <td><img src="docs/screenshots/permissions.png" alt="Permissions"><br><sub><b>Permissions matrix</b>: protection level and the components each one guards</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/screenshots/poc.png" alt="PoC"><br><sub><b>PoC generator</b>: adb commands with extras recovered from the code</sub></td>
     <td><img src="docs/screenshots/manifest.png" alt="Manifest"><br><sub><b>Manifest inspector</b> with search highlighting</sub></td>
+  </tr>
+  <tr>
     <td><img src="docs/screenshots/model-settings.png" alt="Model settings"><br><sub><b>Multi-LLM settings</b>: provider and model per task</sub></td>
+    <td></td>
   </tr>
 </table>
 
@@ -190,6 +194,28 @@ Settings live in `$D3X_HOME/llm_settings.json` (mode `0600`) and can be seeded f
 Findings carry CWE and OWASP MASVS references, a confidence score, and their file and line. Third-party library
 code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `--include-libs`.
 
+## PoC generator
+
+For every exported component d3x writes the commands that reach it. Extras (`getStringExtra("url")` →
+`--es url …`), deep-link query parameters (`getQueryParameter`) and provider paths (`UriMatcher.addURI`) are read
+from the decompiled code, so the commands hit real code paths instead of only opening a screen. Payloads match
+the key: a URL for `url`/`redirect`, path traversal for `path`/`file`. Deep links with a wildcard host point at
+`attacker.example`.
+
+```bash
+d3x analyze app.apk --poc-script poc.sh     # or the PoC tab / GET /api/v1/jobs/{id}/poc.sh
+```
+
+```bash
+adb shell am start -n com.example/.DeepLinkActivity --es redirect_url https://attacker.example/d3x
+adb shell "am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'vulnapp://open?token=d3x'"
+adb shell content query --uri content://com.example.data/users
+```
+
+What `adb shell` cannot send (Parcelables, nested Intents, `EXTRA_STREAM` URIs) is covered by a Kotlin snippet
+for an attacker app and a note on what to test. Names from the manifest are treated as hostile: every command is
+quoted for both the host and the device shell, and the script never puts manifest text outside a quote or comment.
+
 ## REST / SSE API
 
 | Method | Path | Purpose |
@@ -198,7 +224,8 @@ code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `-
 | `GET` | `/api/v1/jobs/{id}/events` | **SSE**: `stage`, `progress`, `log`, `package`, `finding`, `llm_token`, `done`, `error` |
 | `GET` | `/api/v1/jobs` · `/jobs/{id}` | job list / status |
 | `GET` | `/api/v1/jobs/{id}/report` | full report: findings, attack graph, risk score, summary |
-| `GET` | `/api/v1/jobs/{id}/graph` · `/manifest` · `/findings?min_severity=` | report slices |
+| `GET` | `/api/v1/jobs/{id}/graph` · `/manifest` · `/findings?min_severity=` · `/pocs` | report slices |
+| `GET` | `/api/v1/jobs/{id}/poc.sh` | PoC commands as a shell script |
 | `GET` | `/api/v1/jobs/{id}/source?path=` | decompiled source (path-traversal guarded) |
 | `POST` · `DELETE` | `/api/v1/jobs/{id}/cancel` · `/jobs/{id}` | cancel (kills the JVM process group) / delete |
 | `GET` · `PUT` | `/api/v1/llm/settings` | masked settings / partial update |

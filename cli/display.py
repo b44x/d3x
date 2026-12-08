@@ -13,6 +13,7 @@ from rich.text import Text
 from d3x_core.domain.entities import AIVerdict, AppPackage, Finding, Severity
 from d3x_core.domain.events import EventType, ProgressEvent, Stage
 from d3x_core.domain.jobs import AnalysisReport
+from d3x_core.domain.poc import ComponentPoc
 
 console = Console(highlight=False)
 
@@ -225,3 +226,20 @@ def render_attack_surface(pkg: AppPackage) -> Table:
         entries = c.deep_links or [a.rsplit(".", 1)[-1] for a in c.actions] or list(c.authorities)
         table.add_row(c.type.value, c.name, c.permission or "[red]none[/]", ", ".join(entries[:4]))
     return table
+
+
+def render_pocs(pocs: list[ComponentPoc], limit: int = 6) -> Panel:
+    """First command for each unguarded component; the full set goes to --poc-script / --json."""
+    open_pocs = [p for p in pocs if not p.guarded and p.commands]
+    body = Text()
+    for poc in open_pocs[:limit]:
+        body.append(f"# {poc.type.value} {poc.component.rsplit('.', 1)[-1]}", style="dim")
+        if poc.extras:
+            body.append(f"  extras: {', '.join(e.key for e in poc.extras[:5])}", style="dim")
+        body.append("\n")
+        body.append(poc.commands[0].command + "\n", style="cyan")
+    total = sum(len(p.commands) for p in pocs)
+    more = f"{total} commands for {len(pocs)} components · full set: --poc-script poc.sh"
+    if not open_pocs:
+        body.append("All exported components are guarded by signature-level permissions.\n", style="dim")
+    return Panel(body, title="[bold]PoC[/]", subtitle=f"[dim]{more}[/]", border_style="grey35", box=box.ROUNDED)

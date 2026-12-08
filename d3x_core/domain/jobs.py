@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, computed_field
 from d3x_core.domain.entities import AppPackage, Finding, Severity
 from d3x_core.domain.events import Stage
 from d3x_core.domain.graph import AttackSurfaceGraph
+from d3x_core.domain.poc import ComponentPoc
 
 
 class JobStatus(StrEnum):
@@ -57,6 +58,7 @@ class AnalysisReport(BaseModel):
     package: AppPackage
     findings: list[Finding] = Field(default_factory=list)
     graph: AttackSurfaceGraph = Field(default_factory=AttackSurfaceGraph)
+    pocs: list[ComponentPoc] = Field(default_factory=list)
     summary: str | None = None
     models_used: dict[str, str] = Field(default_factory=dict)
     duration_s: float = 0.0

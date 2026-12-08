@@ -153,6 +153,7 @@ export interface AnalysisReport {
   package: AppPackage;
   findings: Finding[];
   graph: AttackSurfaceGraph;
+  pocs: ComponentPoc[];
   summary: string | null;
   models_used: Record<string, string>;
   duration_s: number;
@@ -160,6 +161,23 @@ export interface AnalysisReport {
   generated_at: string;
   counts: Record<Severity, number>;
   risk_score: number;
+}
+
+export interface IntentExtra {
+  key: string;
+  type: string;
+  value: string | null;
+}
+
+export interface ComponentPoc {
+  component: string;
+  type: ComponentType;
+  permission: string | null;
+  guarded: boolean;
+  extras: IntentExtra[];
+  commands: { label: string; command: string }[];
+  kotlin: string;
+  notes: string[];
 }
 
 export type EventType = "stage" | "log" | "progress" | "finding" | "package" | "llm_token" | "done" | "error";
