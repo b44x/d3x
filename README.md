@@ -19,6 +19,32 @@ then let a local or cloud LLM of your choice look for the logic bugs the rules m
 
 ---
 
+## Screenshots
+
+![Analysis overview](docs/screenshots/overview.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/upload.png" alt="Upload"><br><sub><b>Drop an APK / XAPK</b> to start an analysis</sub></td>
+    <td width="50%"><img src="docs/screenshots/live-pipeline.png" alt="Live pipeline"><br><sub><b>Live pipeline</b> streamed over SSE: stages, counters, log</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/findings.png" alt="Findings"><br><sub><b>Findings</b> with CWE / MASVS, linked to the decompiled source line</sub></td>
+    <td><img src="docs/screenshots/permissions.png" alt="Permissions"><br><sub><b>Permissions matrix</b>: protection level and the components each one guards</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/manifest.png" alt="Manifest"><br><sub><b>Manifest inspector</b> with search highlighting</sub></td>
+    <td><img src="docs/screenshots/model-settings.png" alt="Model settings"><br><sub><b>Multi-LLM settings</b>: provider and model per task</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Attack surface graph</b>: attacker → entry points → exported components → app</summary>
+
+![Attack surface graph](docs/screenshots/attack-graph.png)
+
+</details>
+
 ## Architecture
 
 ```mermaid
@@ -211,3 +237,5 @@ web/        Next.js 15 App Router dashboard
 ```
 
 > Use d3x only on applications you are authorized to test.
+
+<div align="center"><sub>Made by Michell Hoduń · <a href="https://github.com/b44x/d3x">github.com/b44x/d3x</a></sub></div>
