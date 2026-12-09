@@ -271,7 +271,7 @@ analysis of the same app). `GET /api/v1/jobs/{id}/diff/{base_id}` returns the sa
 | `GET` | `/api/v1/jobs/{id}/report` | full report: findings, attack graph, risk score, summary |
 | `GET` | `/api/v1/jobs/{id}/graph` · `/manifest` · `/findings?min_severity=` · `/pocs` | report slices |
 | `GET` | `/api/v1/jobs/{id}/poc.sh` | PoC commands as a shell script |
-| `GET` | `/api/v1/jobs/{id}/diff/{base_id}` | What changed from analysis `base_id` to this one |
+| `GET` | `/api/v1/jobs/{id}/diff/{base_id}` | what changed from analysis `base_id` to this one |
 | `GET` | `/api/v1/jobs/{id}/source?path=` | decompiled source (path-traversal guarded) |
 | `POST` · `DELETE` | `/api/v1/jobs/{id}/cancel` · `/jobs/{id}` | cancel (kills the JVM process group) / delete |
 | `GET` · `PUT` | `/api/v1/llm/settings` | masked settings / partial update |
