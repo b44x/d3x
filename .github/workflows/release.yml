@@ -1,0 +1,126 @@
+name: Release
+
+# Push a tag like v0.1.0 to publish images to ghcr.io and a GitHub Release with the changelog entry.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Version check
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: v
+        name: Tag matches the versions in the code and the changelog
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          py=$(sed -nE 's/^version = "(.*)"/\1/p' pyproject.toml)
+          core=$(sed -nE 's/^__version__ = "(.*)"/\1/p' d3x_core/__init__.py)
+          web=$(node -p 'require("./web/package.json").version')
+          echo "tag=$version pyproject=$py d3x_core=$core web=$web"
+          [ "$py" = "$version" ] && [ "$core" = "$version" ] && [ "$web" = "$version" ] \
+            || { echo "::error::Version mismatch: bump pyproject.toml, d3x_core/__init__.py and web/package.json"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md \
+            || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: Image ${{ matrix.name }}
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: d3x-api
+            context: .
+            title: d3x API and CLI
+            description: Android AppSec and reverse-engineering API with JRE, JADX and Apktool
+          - name: d3x-web
+            context: web
+            title: d3x dashboard
+            description: Web dashboard for the d3x Android AppSec platform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
+            org.opencontainers.image.description=${{ matrix.description }}
+          annotations: |
+            org.opencontainers.image.description=${{ matrix.description }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha,scope=release-${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=release-${{ matrix.name }}
+      - name: Smoke test the published image
+        if: matrix.name == 'd3x-api'
+        run: docker run --rm "ghcr.io/${{ github.repository_owner }}/d3x-api:${{ needs.check.outputs.version }}" d3x doctor
+
+  release:
+    name: GitHub Release
+    needs: [check, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on && /^\[[^]]+\]: / { next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          ### Run it
+
+          \`\`\`bash
+          curl -fsSLO https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v${VERSION}/docker-compose.yml
+          D3X_VERSION=${VERSION} docker compose up
+          \`\`\`
+
+          Images: \`ghcr.io/${OWNER}/d3x-api:${VERSION}\` and \`ghcr.io/${OWNER}/d3x-web:${VERSION}\` (linux/amd64, linux/arm64).
+          EOF
+          cat notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --title "d3x $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

@@ -1,0 +1,14 @@
+# Build the images from this checkout instead of pulling the released ones:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
+services:
+  api:
+    build: .
+    image: d3x-api:local
+
+  web:
+    build:
+      context: ./web
+      args:
+        # Baked into the dashboard as its default API address (changeable in the UI).
+        NEXT_PUBLIC_D3X_API_URL: ${D3X_PUBLIC_API_URL:-http://localhost:8000}
+    image: d3x-web:local

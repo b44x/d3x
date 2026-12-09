@@ -8,6 +8,7 @@ Decompile any `.apk` / `.xapk` with JADX, map every exported entry point, run de
 then let a local or cloud LLM of your choice look for the logic bugs the rules miss.
 
 [![CI](https://github.com/b44x/d3x/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/b44x/d3x/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/b44x/d3x?sort=semver)](https://github.com/b44x/d3x/releases)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI%20%2B%20SSE-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/UI-Next.js%2015-000000?logo=nextdotjs)
@@ -94,17 +95,26 @@ Server-Sent Events. Streams can resume with `Last-Event-ID`.
 
 ### Docker (API, dashboard and toolchain)
 
+Released images are on GitHub Container Registry (`linux/amd64` and `linux/arm64`), so nothing has to be built:
+
 ```bash
-docker compose up --build
+curl -fsSLO https://raw.githubusercontent.com/b44x/d3x/main/docker-compose.yml
+docker compose up                       # or D3X_VERSION=0.1.0 docker compose up to pin a release
 ```
 
 To also run a bundled Ollama for fully offline AI analysis:
 
 ```bash
-OLLAMA_BASE_URL=http://ollama:11434 D3X_LLM_ENABLED=true docker compose --profile ollama up --build
+OLLAMA_BASE_URL=http://ollama:11434 D3X_LLM_ENABLED=true docker compose --profile ollama up
 ```
 
 Then open **http://localhost:3000**. Both ports bind to `127.0.0.1` only.
+
+To build the images from a checkout instead:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
+```
 
 ### Local
 
@@ -317,6 +327,10 @@ D3X_E2E_OLLAMA_MODEL=qwen2.5-coder:3b pytest tests/test_llm_e2e.py -s   # full p
 ruff check . && mypy d3x_core api cli
 cd web && npm run typecheck && npm run build
 ```
+
+Releasing: bump the version in `pyproject.toml`, `d3x_core/__init__.py` and `web/package.json`, add a
+`CHANGELOG.md` section, then push a `vX.Y.Z` tag. The release workflow checks the versions, publishes both images
+to `ghcr.io` and creates the GitHub Release from the changelog.
 
 ```text
 d3x_core/   domain (entities, events, jobs) · ports · adapters (extractors, llm) · services
