@@ -7,6 +7,7 @@ import type {
   ProviderCatalogItem,
   ProviderKind,
   ProviderTestResult,
+  ReportDiff,
   SourceFile,
 } from "./types";
 
@@ -76,6 +77,7 @@ export function createApiClient({ baseUrl, token }: ApiConfig) {
     getReport: (id: string) => request<AnalysisReport>(`/jobs/${id}/report`),
     getManifest: (id: string) => request<string>(`/jobs/${id}/manifest`, {}, "text"),
     getPocScript: (id: string) => request<string>(`/jobs/${id}/poc.sh`, {}, "text"),
+    getDiff: (id: string, baseId: string) => request<ReportDiff>(`/jobs/${id}/diff/${baseId}`),
     getSource: (id: string, path: string) =>
       request<SourceFile>(`/jobs/${id}/source?path=${encodeURIComponent(path)}`),
     providers: () => request<ProviderCatalogItem[]>("/llm/providers"),

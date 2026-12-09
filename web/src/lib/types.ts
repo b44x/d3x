@@ -288,3 +288,61 @@ export interface ProviderTestResult {
   detail: string | null;
   models: string[];
 }
+
+export type ChangeKind = "added" | "removed" | "changed";
+
+export interface VersionInfo {
+  job_id: string;
+  package_name: string;
+  file_name: string;
+  sha256: string;
+  version_name: string | null;
+  version_code: string | null;
+  target_sdk: number | null;
+  risk_score: number;
+  counts: Record<Severity, number>;
+}
+
+export interface FieldChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+  worse: boolean;
+}
+
+export interface ComponentChange {
+  name: string;
+  type: ComponentType;
+  change: ChangeKind;
+  exported_before: boolean;
+  exported_after: boolean;
+  reachable: boolean;
+  details: string[];
+  worse: boolean;
+}
+
+export interface PermissionChange {
+  name: string;
+  change: ChangeKind;
+  dangerous: boolean;
+  declared: boolean;
+  details: string[];
+}
+
+export interface ReportDiff {
+  base: VersionInfo;
+  head: VersionInfo;
+  same_package: boolean;
+  downgrade: boolean;
+  settings: FieldChange[];
+  components: ComponentChange[];
+  permissions: PermissionChange[];
+  deep_links_added: string[];
+  deep_links_removed: string[];
+  native_libs_added: string[];
+  native_libs_removed: string[];
+  findings: { change: ChangeKind; finding: Finding }[];
+  unchanged_findings: number;
+  ai_findings_ignored: number;
+  risk_delta: number;
+}

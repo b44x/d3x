@@ -239,6 +239,28 @@ What `adb shell` cannot send (Parcelables, nested Intents, `EXTRA_STREAM` URIs) 
 for an attacker app and a note on what to test. Names from the manifest are treated as hostile: every command is
 quoted for both the host and the device shell, and the script never puts manifest text outside a quote or comment.
 
+## Version diff
+
+Compare two versions of an app to see what a release opens up and what it fixes:
+
+```bash
+d3x diff app-1.0.apk app-1.1.apk                    # or two saved --json reports
+d3x diff old.json new.apk --fail-on-new high        # exit 2 when a release adds a high finding
+```
+
+- **Manifest:** `debuggable`, `allowBackup`, cleartext traffic, `minSdk` / `targetSdk`, network security config.
+- **Components:** added, removed and changed ones (exported flag, permissions, deep links, actions, authorities).
+  Changes another app can reach come first; components behind a signature permission are marked as guarded.
+- **Permissions:** used and declared, protection level and `maxSdkVersion` changes.
+- **Findings:** new and fixed. Findings are matched without line numbers, which move with every edit: same rule
+  and code in the same file, then the same code in another file (a moved class), then the closest code under
+  the same rule in the same file. AI findings are left out, since two LLM runs on the same code differ.
+
+In the dashboard the **Diff** tab compares the current analysis with another one (by default the previous
+analysis of the same app). `GET /api/v1/jobs/{id}/diff/{base_id}` returns the same data as JSON.
+
+![Diff of OpenKeychain 5.8.2 and 6.0.4](docs/screenshots/diff.png)
+
 ## REST / SSE API
 
 | Method | Path | Purpose |
@@ -249,6 +271,7 @@ quoted for both the host and the device shell, and the script never puts manifes
 | `GET` | `/api/v1/jobs/{id}/report` | full report: findings, attack graph, risk score, summary |
 | `GET` | `/api/v1/jobs/{id}/graph` · `/manifest` · `/findings?min_severity=` · `/pocs` | report slices |
 | `GET` | `/api/v1/jobs/{id}/poc.sh` | PoC commands as a shell script |
+| `GET` | `/api/v1/jobs/{id}/diff/{base_id}` | What changed from analysis `base_id` to this one |
 | `GET` | `/api/v1/jobs/{id}/source?path=` | decompiled source (path-traversal guarded) |
 | `POST` · `DELETE` | `/api/v1/jobs/{id}/cancel` · `/jobs/{id}` | cancel (kills the JVM process group) / delete |
 | `GET` · `PUT` | `/api/v1/llm/settings` | masked settings / partial update |

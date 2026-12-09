@@ -53,7 +53,7 @@ const emptyLive = (): LiveJob => ({
   error: null,
 });
 
-export type WorkspaceTab = "graph" | "findings" | "poc" | "manifest" | "permissions" | "activity";
+export type WorkspaceTab = "graph" | "findings" | "poc" | "diff" | "manifest" | "permissions" | "activity";
 
 interface WorkspaceState {
   // persisted connection prefs

@@ -10,6 +10,7 @@ from rich.progress import BarColumn, Progress, SpinnerColumn, TaskID, TextColumn
 from rich.table import Table
 from rich.text import Text
 
+from d3x_core.domain.diff import Change, ReportDiff
 from d3x_core.domain.entities import AIVerdict, AppPackage, Finding, Severity
 from d3x_core.domain.events import EventType, ProgressEvent, Stage
 from d3x_core.domain.jobs import AnalysisReport
@@ -243,3 +244,92 @@ def render_pocs(pocs: list[ComponentPoc], limit: int = 6) -> Panel:
     if not open_pocs:
         body.append("All exported components are guarded by signature-level permissions.\n", style="dim")
     return Panel(body, title="[bold]PoC[/]", subtitle=f"[dim]{more}[/]", border_style="grey35", box=box.ROUNDED)
+
+
+# --- version diff --------------------------------------------------------------------
+
+_MARK = {Change.ADDED: ("+", "green"), Change.REMOVED: ("−", "red"), Change.CHANGED: ("~", "yellow")}
+
+
+def render_diff_header(diff: ReportDiff) -> Panel:
+    delta = diff.risk_delta
+    delta_style = "red" if delta > 0 else "green" if delta < 0 else "dim"
+    new, fixed = len(diff.new_findings), len(diff.fixed_findings)
+    body = Text.assemble(
+        (diff.head.package_name, "bold"),
+        "  ",
+        (diff.base.label, "cyan"),
+        " → ",
+        (diff.head.label, "bold cyan"),
+        "\n",
+        ("risk ", "dim"),
+        f"{diff.base.risk_score} → {diff.head.risk_score} ",
+        (f"({delta:+d})", delta_style),
+        ("   findings ", "dim"),
+        (f"+{new} new", "bold red" if new else "dim"),
+        "  ",
+        (f"−{fixed} fixed", "bold green" if fixed else "dim"),
+        (f"  {diff.unchanged_findings} unchanged", "dim"),
+    )
+    warn: list[str] = []
+    if not diff.same_package:
+        warn.append(f"different packages: {diff.base.package_name} vs {diff.head.package_name}")
+    if diff.downgrade:
+        warn.append("the newer report has a lower versionCode")
+    if diff.ai_findings_ignored:
+        warn.append(f"{diff.ai_findings_ignored} AI findings left out (not repeatable between runs)")
+    if warn:
+        body.append("\n" + "\n".join(f"⚠ {w}" for w in warn), style="yellow")
+    return Panel(body, title="[bold]Version diff[/]", border_style="cyan", box=box.ROUNDED)
+
+
+def render_diff_surface(diff: ReportDiff) -> Table | None:
+    """Manifest-level changes: settings, components, permissions, native libraries."""
+    table = Table(box=box.SIMPLE_HEAD, header_style="bold grey70", expand=True)
+    table.add_column("", no_wrap=True, width=2)
+    table.add_column("What", no_wrap=True)
+    table.add_column("Name", ratio=2)
+    table.add_column("Details", ratio=3)
+    for s in diff.settings:
+        table.add_row(
+            Text("~", style="yellow"),
+            "setting",
+            Text(s.field, style="bold red" if s.worse else ""),
+            f"{s.before or '—'} → {s.after or '—'}",
+        )
+    for c in diff.components:
+        mark, color = _MARK[c.change]
+        name = Text(c.name, style="bold red" if c.worse else "")
+        if c.exported_after or c.exported_before:
+            name.append("  exported", style="dim")
+        table.add_row(Text(mark, style=color), c.type.value, name, "\n".join(c.details))
+    for p in diff.permissions:
+        mark, color = _MARK[p.change]
+        what = "declares" if p.declared else "permission"
+        name = Text(p.name, style="bold" if p.dangerous and p.change is Change.ADDED else "")
+        if p.dangerous:
+            name.append("  dangerous", style="dim red")
+        table.add_row(Text(mark, style=color), what, name, "\n".join(p.details))
+    for lib in diff.native_libs_added:
+        table.add_row(Text("+", style="green"), "native lib", lib, "")
+    for lib in diff.native_libs_removed:
+        table.add_row(Text("−", style="red"), "native lib", lib, "")
+    return table if table.row_count else None
+
+
+def render_diff_findings(diff: ReportDiff, min_severity: Severity = Severity.INFO) -> Table | None:
+    table = Table(box=box.SIMPLE_HEAD, header_style="bold grey70", expand=True)
+    table.add_column("", no_wrap=True, width=6)
+    table.add_column("Severity", no_wrap=True, width=10)
+    table.add_column("Rule", style="dim", no_wrap=True)
+    table.add_column("Finding", ratio=3)
+    table.add_column("Location", ratio=2, style="cyan")
+    for ch in diff.findings:
+        f = ch.finding
+        if f.severity.rank < min_severity.rank:
+            continue
+        tag = Text("NEW", style="bold red") if ch.change is Change.ADDED else Text("FIXED", style="bold green")
+        title = Text(f.title, style="" if ch.change is Change.ADDED else "dim")
+        loc = f"{f.file}:{f.line}" if f.file else (f.component or "manifest")
+        table.add_row(tag, severity_badge(f.severity), f.rule_id, title, loc)
+    return table if table.row_count else None

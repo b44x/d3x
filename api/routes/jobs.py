@@ -11,11 +11,13 @@ from fastapi.responses import PlainTextResponse
 
 from api.deps import ContainerDep
 from api.models.schemas import JobOut, SourceFileOut
+from d3x_core.domain.diff import ReportDiff
 from d3x_core.domain.entities import Finding, Severity
 from d3x_core.domain.graph import AttackSurfaceGraph
 from d3x_core.domain.jobs import AnalysisReport
 from d3x_core.domain.poc import ComponentPoc
 from d3x_core.services.poc_generator import poc_script
+from d3x_core.services.report_diff import diff_reports
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -56,6 +58,14 @@ async def delete_job(job_id: str, c: ContainerDep) -> Response:
 async def get_report(job_id: str, c: ContainerDep) -> AnalysisReport:
     report = _report_or_409(c, job_id)
     return report.model_copy(update={"package": report.package.model_copy(update={"manifest_xml": ""})})
+
+
+@router.get("/{job_id}/diff/{base_id}", response_model=ReportDiff)
+async def get_diff(job_id: str, base_id: str, c: ContainerDep) -> ReportDiff:
+    """What changed from the older analysis ``base_id`` to this one."""
+    if job_id == base_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick two different analyses")
+    return diff_reports(_report_or_409(c, base_id), _report_or_409(c, job_id))
 
 
 @router.get("/{job_id}/findings", response_model=list[Finding])

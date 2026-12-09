@@ -5,6 +5,7 @@ import {
   Bot,
   Copy,
   FileCode2,
+  GitCompareArrows,
   KeyRound,
   Loader2,
   Network,
@@ -21,6 +22,7 @@ import { useJobStream } from "@/lib/use-job-stream";
 import { cn, formatBytes, riskColor, SEVERITY_META } from "@/lib/utils";
 import { useJobView, useWorkspace, type WorkspaceTab } from "@/store/workspace";
 import { AttackGraph } from "./AttackGraph";
+import { DiffPanel } from "./DiffPanel";
 import { FindingsTable } from "./FindingsTable";
 import { ManifestViewer, PermissionsMatrix } from "./ManifestInspector";
 import { ActivityLog, PipelineProgress } from "./PipelineProgress";
@@ -57,6 +59,7 @@ export function JobWorkspace({ jobId }: { jobId: string }) {
     { id: "graph", label: "Attack surface", icon: <Network className="h-3.5 w-3.5" /> },
     { id: "findings", label: "Findings", icon: <ShieldAlert className="h-3.5 w-3.5" />, count: Object.values(counts).reduce((a, b) => a + b, 0) },
     { id: "poc", label: "PoC", icon: <TerminalSquare className="h-3.5 w-3.5" />, count: report?.pocs?.filter((p) => !p.guarded).length },
+    { id: "diff", label: "Diff", icon: <GitCompareArrows className="h-3.5 w-3.5" /> },
     { id: "manifest", label: "Manifest", icon: <FileCode2 className="h-3.5 w-3.5" /> },
     { id: "permissions", label: "Permissions", icon: <KeyRound className="h-3.5 w-3.5" /> },
     { id: "activity", label: "Activity", icon: <Activity className="h-3.5 w-3.5" /> },
@@ -193,6 +196,7 @@ export function JobWorkspace({ jobId }: { jobId: string }) {
             ) : (
               <Skeleton className="h-96 w-full" />
             ))}
+          {tab === "diff" && (report ? <DiffPanel jobId={jobId} /> : <Skeleton className="h-96 w-full" />)}
           {tab === "manifest" &&
             (report ? <ManifestViewer jobId={jobId} focusComponent={focusComponent} /> : <Skeleton className="h-[560px] w-full" />)}
           {tab === "permissions" &&

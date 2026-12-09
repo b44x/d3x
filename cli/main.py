@@ -20,6 +20,9 @@ from cli.display import (
     console,
     render_attack_surface,
     render_counts,
+    render_diff_findings,
+    render_diff_header,
+    render_diff_surface,
     render_findings,
     render_package,
     render_pocs,
@@ -37,6 +40,7 @@ from d3x_core.services.exporters import to_sarif
 from d3x_core.services.llm_settings_store import LLMSettingsStore
 from d3x_core.services.orchestrator import AnalysisOrchestrator
 from d3x_core.services.poc_generator import poc_script
+from d3x_core.services.report_diff import diff_reports
 
 app = typer.Typer(
     name="d3x",
@@ -170,8 +174,29 @@ def analyze(
     options = AnalysisOptions(
         decompile=decompile, use_llm=llm_settings.enabled, include_libraries=include_libs, max_code_files=max_files
     )
-    orchestrator = AnalysisOrchestrator(JadxAdapter(settings), lambda: llm_settings, LLMProviderFactory())
+    report = _run_pipeline(package, options, llm_settings, workdir, verbose)
 
+    _print_report(report, min_severity)
+
+    if json_out:
+        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[dim]JSON report → {json_out}[/]")
+    if sarif_out:
+        sarif_out.write_text(json.dumps(to_sarif(report), indent=2), encoding="utf-8")
+        console.print(f"[dim]SARIF report → {sarif_out}[/]")
+    if poc_out:
+        poc_out.write_text(poc_script(report.package, report.pocs), encoding="utf-8")
+        poc_out.chmod(0o755)
+        console.print(f"[dim]PoC script → {poc_out}[/]")
+    if fail_on and any(f.severity.rank >= fail_on.rank for f in report.findings):
+        raise typer.Exit(2)
+
+
+def _run_pipeline(
+    package: Path, options: AnalysisOptions, llm_settings: LLMSettings, workdir: Path | None, verbose: bool
+) -> AnalysisReport:
+    settings = get_settings()
+    orchestrator = AnalysisOrchestrator(JadxAdapter(settings), lambda: llm_settings, LLMProviderFactory())
     tmp: Path | None = None
     if workdir is None:
         tmp = Path(tempfile.mkdtemp(prefix="d3x-", dir=settings.workspace))
@@ -190,20 +215,58 @@ def analyze(
     finally:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
+    return report
 
-    _print_report(report, min_severity)
 
+def _load_or_analyze(path: Path, include_libs: bool, verbose: bool) -> AnalysisReport:
+    """A saved ``--json`` report is read as is; a package is analyzed without the LLM."""
+    if path.suffix.lower() == ".json":
+        try:
+            return AnalysisReport.model_validate_json(path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            console.print(f"[bold red]✖ {path} is not a d3x JSON report[/]")
+            raise typer.Exit(1) from exc
+    console.print(f"[dim]Analyzing {path.name}…[/]")
+    options = AnalysisOptions(decompile=True, use_llm=False, include_libraries=include_libs)
+    return _run_pipeline(path, options, LLMSettings(enabled=False), None, verbose)
+
+
+@app.command()
+def diff(
+    old: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, readable=True, help="Older .apk/.xapk or JSON report")
+    ],
+    new: Annotated[
+        Path, typer.Argument(exists=True, dir_okay=False, readable=True, help="Newer .apk/.xapk or JSON report")
+    ],
+    json_out: Annotated[Path | None, typer.Option("--json", help="Write the diff as JSON here.")] = None,
+    min_severity: Annotated[Severity, typer.Option("--min-severity", help="Lowest severity to print.")] = Severity.LOW,
+    fail_on_new: Annotated[
+        Severity | None, typer.Option("--fail-on-new", help="Exit 2 if the newer version adds a finding >= severity.")
+    ] = None,
+    include_libs: Annotated[bool, typer.Option("--include-libs", help="Scan third-party library code.")] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Stream every log line.")] = False,
+) -> None:
+    """Compare two versions of an app: new attack surface, new and fixed findings."""
+    console.print(BANNER)
+    console.print()
+    get_settings().ensure_dirs()
+    base = _load_or_analyze(old, include_libs, verbose)
+    head = _load_or_analyze(new, include_libs, verbose)
+    result = diff_reports(base, head)
+
+    console.print()
+    console.print(render_diff_header(result))
+    if (surface := render_diff_surface(result)) is not None:
+        console.print(surface)
+    if (found := render_diff_findings(result, min_severity)) is not None:
+        console.print(found)
+    if result.empty:
+        console.print("[dim]No changes in the manifest or in static findings.[/]")
     if json_out:
-        json_out.write_text(report.model_dump_json(indent=2), encoding="utf-8")
-        console.print(f"[dim]JSON report → {json_out}[/]")
-    if sarif_out:
-        sarif_out.write_text(json.dumps(to_sarif(report), indent=2), encoding="utf-8")
-        console.print(f"[dim]SARIF report → {sarif_out}[/]")
-    if poc_out:
-        poc_out.write_text(poc_script(report.package, report.pocs), encoding="utf-8")
-        poc_out.chmod(0o755)
-        console.print(f"[dim]PoC script → {poc_out}[/]")
-    if fail_on and any(f.severity.rank >= fail_on.rank for f in report.findings):
+        json_out.write_text(result.model_dump_json(indent=2), encoding="utf-8")
+        console.print(f"[dim]JSON diff → {json_out}[/]")
+    if fail_on_new and any(f.severity.rank >= fail_on_new.rank for f in result.new_findings):
         raise typer.Exit(2)
 
 
