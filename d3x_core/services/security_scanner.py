@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -416,6 +416,24 @@ class SourceRule:
     masvs: str | None = None
     confidence: float = 0.8
     applies_to: tuple[str, ...] = (".java", ".kt", ".smali", ".xml")
+    accept: Callable[[re.Match[str]], bool] | None = None
+    """Extra check on a regex hit, for what a pattern cannot express."""
+
+
+_FLAG_MUTABLE = 0x02000000
+_INT_LITERAL = re.compile(r"\b(0[xX][0-9a-fA-F]+|\d+)\b")
+
+
+def _mutable_flags(match: re.Match[str]) -> bool:
+    """True when PendingIntent flags include FLAG_MUTABLE, by name or as the number JADX inlines."""
+    args = match.group(1)
+    if "FLAG_MUTABLE" in args:
+        return True
+    for lit in _INT_LITERAL.findall(args):
+        value = int(lit, 16) if lit.lower().startswith("0x") else int(lit)
+        if value >= _FLAG_MUTABLE and value & _FLAG_MUTABLE:
+            return True
+    return False
 
 
 def _rx(pattern: str, flags: int = 0) -> re.Pattern[str]:
@@ -674,13 +692,14 @@ SOURCE_RULES: tuple[SourceRule, ...] = (
         "Mutable/implicit PendingIntent",
         Severity.LOW,
         FindingCategory.CODE,
-        _rx(r"PendingIntent\.get(?:Activity|Service|Broadcast)\s*\([^;]*FLAG_MUTABLE"),
+        _rx(r"PendingIntent\.get(?:Activity|Service|ForegroundService|Broadcast)\s*\(([^;]*)\)"),
         "Mutable PendingIntents wrapping implicit intents can be hijacked and redirected.",
         "Use FLAG_IMMUTABLE and explicit intents.",
         "CWE-927",
         "MASVS-PLATFORM-1",
         0.6,
         (".java", ".kt"),
+        _mutable_flags,
     ),
     SourceRule(
         "D3X-SRC-020",
@@ -796,6 +815,8 @@ def scan_sources(
             if path.suffix not in rule.applies_to:
                 continue
             for match in rule.pattern.finditer(text):
+                if rule.accept is not None and not rule.accept(match):
+                    continue
                 line_no, snippet = _line_at(text, match.start())
                 dedupe_key = (rule.rule_id, match.group(0)[:120])
                 if rule.category is FindingCategory.SECRETS and dedupe_key in seen:

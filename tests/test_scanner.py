@@ -128,3 +128,15 @@ def test_attack_graph_collapses_entry_explosion(package: AppPackage) -> None:
     more = next(n for n in entries if n.data["entry"] == "more")
     assert more.label.startswith("+") and len(more.data["detail"]) > 1
     assert not any(".ext" in n.label for n in entries)  # path patterns never become nodes
+
+
+def test_mutable_pending_intent_as_jadx_writes_it(tmp_path: Path) -> None:
+    # JADX inlines PendingIntent flags: FLAG_MUTABLE is 33554432, FLAG_IMMUTABLE 67108864.
+    mutable = "PendingIntent.getService(this, 0, new Intent(this, (Class<?>) S.class), 33554432);"
+    mutable_update = "PendingIntent.getActivity(ctx, 0, i, 167772160);"
+    named = "PendingIntent.getBroadcast(ctx, 0, i, PendingIntent.FLAG_MUTABLE);"
+    immutable = "PendingIntent.getActivity(ctx, 0, i, 201326592);"
+    assert "D3X-SRC-019" in _scan_snippet(tmp_path, mutable, "a/A.java")
+    assert "D3X-SRC-019" in _scan_snippet(tmp_path, mutable_update, "b/B.java")
+    assert "D3X-SRC-019" in _scan_snippet(tmp_path, named, "c/C.java")
+    assert "D3X-SRC-019" not in _scan_snippet(tmp_path, immutable, "d/D.java")
