@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling>=1.24"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,6 +7,9 @@ name = "d3x"
 version = "0.1.0"
 description = "Local, AI-driven Android AppSec & reverse engineering platform"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Michell Hoduń" }]
 requires-python = ">=3.11"
 dependencies = [
   "pydantic>=2.7",

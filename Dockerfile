@@ -21,7 +21,7 @@ RUN apt-get update \
  && apt-get purge -y unzip && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* /tmp/*
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY d3x_core ./d3x_core
 COPY api ./api
 COPY cli ./cli

@@ -9,6 +9,7 @@ then let a local or cloud LLM of your choice look for the logic bugs the rules m
 
 [![CI](https://github.com/b44x/d3x/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/b44x/d3x/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/b44x/d3x?sort=semver)](https://github.com/b44x/d3x/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/API-FastAPI%20%2B%20SSE-009688?logo=fastapi&logoColor=white)
 ![Next.js](https://img.shields.io/badge/UI-Next.js%2015-000000?logo=nextdotjs)
@@ -338,6 +339,10 @@ api/        FastAPI app, routes (upload, jobs, SSE stream, llm), pydantic schema
 cli/        typer entrypoint + rich display
 web/        Next.js 15 App Router dashboard
 ```
+
+## License
+
+[MIT](LICENSE) © Michell Hoduń
 
 > Use d3x only on applications you are authorized to test.
 
