@@ -3,6 +3,19 @@
 All notable changes to d3x are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- LeakyVault, a deliberately vulnerable demo app (two versions, built without Gradle) in `examples/leakyvault`.
+  Screenshots, the demo recording and the Docker end-to-end test now use it instead of third-party apps.
+- "Responsible use" section in the README.
+
+### Fixed
+
+- Mutable `PendingIntent` was never reported on decompiled code: JADX writes `FLAG_MUTABLE` as `33554432`.
+  The rule now checks the flag bit.
+
 ## [0.1.0] - 2026-12-09
 
 First public release.
@@ -49,4 +62,5 @@ First public release.
 - CI on Python 3.11 to 3.13, dashboard build, Docker end-to-end test on a real APK; weekly LLM end-to-end test
   with Ollama.
 
+[Unreleased]: https://github.com/b44x/d3x/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/b44x/d3x/releases/tag/v0.1.0

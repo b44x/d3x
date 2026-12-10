@@ -17,3 +17,7 @@ web/tsconfig.tsbuildinfo
 .env
 *.apk
 *.xapk
+
+# Prebuilt demo APKs are part of the repo (docs, CI end-to-end test).
+!examples/leakyvault/dist/
+!examples/leakyvault/dist/*.apk

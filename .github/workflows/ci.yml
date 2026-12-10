@@ -13,11 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Small real-world APK (F-Droid) used for end-to-end smoke tests, pinned by hash.
-  E2E_APK_URL: https://f-droid.org/repo/com.android.shellms_6.apk
-  E2E_APK_SHA256: 9c6b1469fbf5947d40b63344460c1baf1078749fd44fa13e6471760ed2281980
-
 jobs:
   python:
     name: Python ${{ matrix.python }}
@@ -94,25 +89,38 @@ jobs:
       - name: Toolchain inside image
         run: docker run --rm d3x-api:ci d3x doctor
 
-      - name: Fetch test APK
+      - name: Demo APKs
         run: |
           mkdir -p e2e && chmod 777 e2e
-          curl -fsSL --retry 3 -o e2e/app.apk "$E2E_APK_URL"
-          echo "$E2E_APK_SHA256  e2e/app.apk" | sha256sum -c -
+          cp examples/leakyvault/dist/leakyvault-1.0.apk e2e/app.apk
+          cp examples/leakyvault/dist/leakyvault-1.1.apk e2e/app-1.1.apk
 
-      - name: CLI end-to-end (decompile + scan + SARIF)
+      - name: CLI end-to-end (decompile + scan + data flow + SARIF + diff)
         run: |
           docker run --rm -v "$PWD/e2e:/work" d3x-api:ci \
-            d3x analyze /work/app.apk --json /work/report.json --sarif /work/report.sarif --fail-on critical
+            d3x analyze /work/app.apk --json /work/report.json --sarif /work/report.sarif \
+              --poc-script /work/poc.sh --fail-on critical && exit 1 || test $? -eq 2
+          docker run --rm -v "$PWD/e2e:/work" d3x-api:ci \
+            d3x diff /work/app.apk /work/app-1.1.apk --json /work/diff.json
           python3 - <<'PY'
           import json
           r = json.load(open("e2e/report.json"))
-          assert r["package"]["package_name"] == "com.android.shellms", r["package"]["package_name"]
+          assert r["package"]["package_name"] == "io.github.b44x.leakyvault", r["package"]["package_name"]
           rules = {f["rule_id"] for f in r["findings"]}
-          assert "D3X-MAN-004" in rules, rules  # exported sendSMS service
+          expected = {
+              "D3X-FLOW-CMD", "D3X-FLOW-WEB", "D3X-FLOW-SQL", "D3X-FLOW-PATH", "D3X-FLOW-URL",
+              "D3X-FLOW-REDIRECT", "D3X-MAN-001", "D3X-MAN-004", "D3X-SRC-001", "D3X-SRC-005", "D3X-SRC-019",
+          }
+          assert expected <= rules, sorted(expected - rules)
           sarif = json.load(open("e2e/report.sarif"))
           assert sarif["version"] == "2.1.0" and sarif["runs"][0]["results"]
-          print(f"OK: {len(r['findings'])} findings, risk {r['risk_score']}")
+          assert "am broadcast" in open("e2e/poc.sh").read()
+          d = json.load(open("e2e/diff.json"))
+          added = {c["finding"]["rule_id"] for c in d["findings"] if c["change"] == "added"}
+          fixed = {c["finding"]["rule_id"] for c in d["findings"] if c["change"] == "removed"}
+          assert "D3X-FLOW-WEB" in added and {"D3X-FLOW-SQL", "D3X-SRC-012"} <= fixed, (added, fixed)
+          assert any(c["name"].endswith("PromoActivity") and c["change"] == "added" for c in d["components"])
+          print(f"OK: {len(r['findings'])} findings, risk {r['risk_score']}; diff +{len(added)} -{len(fixed)}")
           PY
 
       - name: API end-to-end (upload + SSE + report)

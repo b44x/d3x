@@ -21,7 +21,17 @@ then let a local or cloud LLM of your choice look for the logic bugs the rules m
 
 ---
 
+## Demo
+
+![d3x demo: analysis, data-flow trace, PoC commands and version diff on the LeakyVault demo app](docs/demo.gif)
+
+<sub>48 s: upload, attack surface, a cross-file data-flow trace, generated <code>adb</code> PoCs, and the diff between
+two versions. [MP4 version](docs/demo.mp4).</sub>
+
 ## Screenshots
+
+All screenshots and the demo show [LeakyVault](examples/leakyvault), a deliberately vulnerable demo app that
+ships with d3x.
 
 ![Analysis overview](docs/screenshots/overview.png)
 
@@ -223,7 +233,7 @@ parsing (`Integer.parseInt`) and `isX/hasX/check…` predicates return clean val
 skipped. A flow replaces the single-line rule finding on the same line, and the dashboard shows the trace step by
 step next to the source. The analysis is not path-sensitive: a flow behind an allowlist check still needs a look.
 
-![Data-flow trace across two files in eduroamCAT](docs/screenshots/dataflow.png)
+![Data-flow trace across two files in the LeakyVault demo app](docs/screenshots/dataflow.png)
 
 Findings carry CWE and OWASP MASVS references, a confidence score, and their file and line. Third-party library
 code (`androidx/`, `com/google/`, `okhttp3/`, …) is skipped unless you pass `--include-libs`.
@@ -270,7 +280,7 @@ d3x diff old.json new.apk --fail-on-new high        # exit 2 when a release adds
 In the dashboard the **Diff** tab compares the current analysis with another one (by default the previous
 analysis of the same app). `GET /api/v1/jobs/{id}/diff/{base_id}` returns the same data as JSON.
 
-![Diff of OpenKeychain 5.8.2 and 6.0.4](docs/screenshots/diff.png)
+![Diff of LeakyVault 1.0 and 1.1](docs/screenshots/diff.png)
 
 ## REST / SSE API
 
@@ -344,6 +354,22 @@ web/        Next.js 15 App Router dashboard
 
 [MIT](LICENSE) © Michell Hoduń
 
-> Use d3x only on applications you are authorized to test.
+## Responsible use
+
+d3x is built for security testing of apps you own or are authorized to assess: your own builds, client
+engagements with a signed scope, and bug bounty programs whose rules allow analysis of the app.
+
+- **Get permission first.** Decompiling, scanning and probing someone else's app can breach its terms of
+  service, copyright or computer-misuse law in your country, whatever the app's store page says.
+- **Findings are leads, not proof.** Static rules and data-flow traces are not path-sensitive, and AI verdicts
+  are hints. Confirm an issue by hand before you report it, and never present raw output as a vulnerability.
+- **Disclose responsibly.** Report real issues privately to the vendor (or through the bug bounty program)
+  and give them time to fix before anything is published. Do not publish findings about third-party apps.
+- **Generated PoCs run against a device.** Use your own test device or emulator, never someone else's phone.
+- **Practice on LeakyVault.** [`examples/leakyvault`](examples/leakyvault) is a deliberately vulnerable app made
+  for demos, training and tests.
+
+d3x is provided "as is", without warranty of any kind (see [LICENSE](LICENSE)). The authors are not responsible
+for how it is used.
 
 <div align="center"><sub>Made by Michell Hoduń · <a href="https://github.com/b44x/d3x">github.com/b44x/d3x</a></sub></div>
